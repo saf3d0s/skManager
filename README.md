@@ -4,6 +4,8 @@
 
 用于集中保存 DeepSeek、阿里百炼席位 Token 以及自定义余额接口的凭证，自动刷新余额、汇总资金总览、估算每日消耗，并在本地安全存储 API Key。
 
+![skManager 主界面](assets/screenshot-main.png)
+
 ## 功能特性
 
 - **多类型凭证管理**
