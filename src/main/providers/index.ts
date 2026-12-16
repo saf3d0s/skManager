@@ -1,6 +1,5 @@
 import type { ProviderId, ProviderMeta, SnapshotPayload } from '@shared/types';
 import { deepseekMeta, fetchDeepSeekBalance } from './deepseek';
-import { bailianMeta, buildBailianPayload } from './bailian';
 import { customMeta, fetchCustomBalance } from './custom';
 
 export interface ProviderRuntime {
@@ -12,10 +11,6 @@ const providers: Record<ProviderId, ProviderRuntime> = {
   deepseek: {
     meta: deepseekMeta,
     fetchPayload: ({ apiKey, fields }) => fetchDeepSeekBalance(apiKey, fields),
-  },
-  bailian: {
-    meta: bailianMeta,
-    fetchPayload: ({ fields }) => Promise.resolve(buildBailianPayload(fields)),
   },
   custom: {
     meta: customMeta,

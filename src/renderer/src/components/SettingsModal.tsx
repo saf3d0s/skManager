@@ -139,7 +139,7 @@ export function SettingsModal({ settings, onClose, onSaved }: SettingsModalProps
         </div>
 
         <p className="formHint">
-          总览只统计资金账户余额，席位 Token 不计入；Key 默认隐藏，点击眼睛显示完整内容，落盘使用系统安全存储加密。
+          总览只统计资金账户余额，仅保管凭证不计入；Key 默认隐藏，点击眼睛显示完整内容，落盘使用系统安全存储加密。
         </p>
 
         {error && <div className="formError">{error}</div>}

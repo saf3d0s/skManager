@@ -1,4 +1,4 @@
-export type ProviderId = 'deepseek' | 'bailian' | 'custom';
+export type ProviderId = 'deepseek' | 'custom';
 export type AssetKind = 'money' | 'quota' | 'stored';
 export type CredentialStatus = 'ok' | 'error' | 'unknown';
 

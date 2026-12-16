@@ -78,7 +78,7 @@ function QuotaPanel({ quota }: { quota?: QuotaInfo }) {
     return (
       <div className="panel">
         <div className="panelHead">
-          <span className="panelTitle">席位额度</span>
+          <span className="panelTitle">配额额度</span>
         </div>
         <div className="chartEmpty">暂无额度数据</div>
       </div>
@@ -99,7 +99,7 @@ function QuotaPanel({ quota }: { quota?: QuotaInfo }) {
   return (
     <div className="panel">
       <div className="panelHead">
-        <span className="panelTitle">席位额度</span>
+        <span className="panelTitle">配额额度</span>
         <span className="caption">手动维护</span>
       </div>
       <div className="totalBlock">
@@ -129,7 +129,7 @@ function QuotaPanel({ quota }: { quota?: QuotaInfo }) {
         </div>
       </div>
       <div className="hintLine">
-        在「编辑」中更新剩余额度，系统会按差额记录当日消耗；席位 Token 不计入总览余额。
+        在「编辑」中更新剩余额度，系统会按差额记录当日消耗；配额型凭证不计入总览余额。
       </div>
     </div>
   );
@@ -264,7 +264,7 @@ export function DetailPage({
               {detail.kind === 'money'
                 ? '余额型'
                 : detail.kind === 'quota'
-                  ? '席位 Token'
+                  ? '配额型'
                   : '仅保管'}
             </span>
             {detail.status === 'ok' && <span className="statusTag ok">正常</span>}

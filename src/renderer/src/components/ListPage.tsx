@@ -27,7 +27,7 @@ function OverviewCards({ overview }: { overview: OverviewData | null }) {
         <div className="ovLeft">
           <span className="ovLabel">总览 · 全部资金余额</span>
           <span className="ovValue">—</span>
-          <span className="ovSub">暂无资金账户余额 · 席位 Token 暂不计入</span>
+          <span className="ovSub">暂无资金账户余额 · 仅保管凭证不计入</span>
         </div>
       </div>
     );
@@ -48,7 +48,7 @@ function OverviewCards({ overview }: { overview: OverviewData | null }) {
               <span className="ovLabel">总览 · 全部资金余额</span>
               <span className="ovValue">{formatMoney(total, balance.currency)}</span>
               <span className="ovSub">
-                {balance.accountCount} 个资金账户 · 席位 Token 暂不计入
+                {balance.accountCount} 个资金账户
                 {overview.excludedAccounts > 0
                   ? ` · ${overview.excludedAccounts} 个账户未计入`
                   : ''}
@@ -276,7 +276,7 @@ export function ListPage({
           <div className="emptyState">
             <div className="emptyTitle">还没有保存任何 SK</div>
             <div className="caption">
-              添加 DeepSeek API Key 后会每分钟自动更新余额；阿里百炼席位 Token 可手动维护额度。
+              添加 DeepSeek API Key 后会每分钟自动更新余额；自定义接口支持查询余额或仅保管。
             </div>
             <button className="btn primary" type="button" onClick={onAdd}>
               ＋ 添加凭证
@@ -300,13 +300,15 @@ export function ListPage({
                 >
                   金额
                 </button>
-                <button
-                  type="button"
-                  className={`filterChip ${filter === 'quota' ? 'active' : ''}`}
-                  onClick={() => setFilter('quota')}
-                >
-                  Token
-                </button>
+                {quotaRows.length > 0 && (
+                  <button
+                    type="button"
+                    className={`filterChip ${filter === 'quota' ? 'active' : ''}`}
+                    onClick={() => setFilter('quota')}
+                  >
+                    Token
+                  </button>
+                )}
                 {storedRows.length > 0 && (
                   <button
                     type="button"
