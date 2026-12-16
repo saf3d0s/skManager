@@ -5,11 +5,16 @@ interface KeyTextProps {
   credentialId: string;
   variant?: 'inline' | 'box';
   showCopy?: boolean;
+  keyLast4?: string;
 }
 
-const HIDDEN_TEXT = 'sk-••••••••••••';
-
-export function KeyText({ credentialId, variant = 'inline', showCopy = false }: KeyTextProps) {
+export function KeyText({
+  credentialId,
+  variant = 'inline',
+  showCopy = false,
+  keyLast4 = '',
+}: KeyTextProps) {
+  const hiddenText = keyLast4 ? `sk-••••••••${keyLast4}` : 'sk-••••••••••••';
   const [revealed, setRevealed] = useState(false);
   const [key, setKey] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
@@ -65,7 +70,7 @@ export function KeyText({ credentialId, variant = 'inline', showCopy = false }: 
   return (
     <div className={`keyRow ${variant}`}>
       <span className={`keyText ${revealed ? 'revealed' : ''}`}>
-        {revealed && key ? key : HIDDEN_TEXT}
+        {revealed && key ? key : hiddenText}
       </span>
       <button
         type="button"

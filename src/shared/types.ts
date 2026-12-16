@@ -48,6 +48,7 @@ export interface CredentialSummary {
   kind: AssetKind;
   name: string;
   note: string;
+  keyLast4: string;
   status: CredentialStatus;
   lastError: string | null;
   lastCheckedAt: number | null;

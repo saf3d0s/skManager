@@ -18,6 +18,7 @@ export interface CredentialRow {
   name: string;
   note: string;
   secret_ciphertext: string;
+  key_last4: string;
   fields_json: string;
   kind: AssetKind;
   created_at: string;
@@ -45,6 +46,7 @@ export function initDb(dbPath: string): void {
       name TEXT NOT NULL,
       note TEXT NOT NULL DEFAULT '',
       secret_ciphertext TEXT NOT NULL,
+      key_last4 TEXT NOT NULL DEFAULT '',
       fields_json TEXT NOT NULL DEFAULT '{}',
       kind TEXT NOT NULL,
       created_at TEXT NOT NULL,
@@ -74,6 +76,13 @@ export function initDb(dbPath: string): void {
       value TEXT NOT NULL
     );
   `);
+
+  const columns = db.prepare('PRAGMA table_info(credentials)').all() as unknown as Array<{
+    name: string;
+  }>;
+  if (!columns.some((column) => column.name === 'key_last4')) {
+    db.exec("ALTER TABLE credentials ADD COLUMN key_last4 TEXT NOT NULL DEFAULT ''");
+  }
 }
 
 export function closeDb(): void {
@@ -109,8 +118,8 @@ export function insertCredentialRow(row: CredentialRow): void {
   getDb()
     .prepare(
       `INSERT INTO credentials
-        (id, provider_id, name, note, secret_ciphertext, fields_json, kind, created_at, updated_at, last_checked_at, last_status, last_error)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        (id, provider_id, name, note, secret_ciphertext, key_last4, fields_json, kind, created_at, updated_at, last_checked_at, last_status, last_error)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
     )
     .run(
       row.id,
@@ -118,6 +127,7 @@ export function insertCredentialRow(row: CredentialRow): void {
       row.name,
       row.note,
       row.secret_ciphertext,
+      row.key_last4,
       row.fields_json,
       row.kind,
       row.created_at,
@@ -134,6 +144,7 @@ export type CredentialPatch = Partial<
     | 'name'
     | 'note'
     | 'secret_ciphertext'
+    | 'key_last4'
     | 'fields_json'
     | 'updated_at'
     | 'last_checked_at'

@@ -34,6 +34,10 @@ function parseJsonFields(json: string): Record<string, string> {
   return {};
 }
 
+function last4Of(key: string): string {
+  return key.slice(-4);
+}
+
 function toSummary(row: db.CredentialRow): CredentialSummary {
   const provider = getProvider(row.provider_id);
   const latest = db.getLatestSnapshot(row.id);
@@ -44,12 +48,28 @@ function toSummary(row: db.CredentialRow): CredentialSummary {
     kind: row.kind,
     name: row.name,
     note: row.note,
+    keyLast4: row.key_last4 ?? '',
     status: row.last_status,
     lastError: row.last_error,
     lastCheckedAt: row.last_checked_at,
     money: latest?.payload.money,
     quota: latest?.payload.quota,
   };
+}
+
+export async function backfillKeyLast4(): Promise<void> {
+  let updated = false;
+  for (const row of db.listCredentialRows()) {
+    if (row.key_last4) continue;
+    try {
+      const key = await decryptSecret(row.secret_ciphertext);
+      db.updateCredentialRow(row.id, { key_last4: last4Of(key) });
+      updated = true;
+    } catch {
+      // 无法解密的旧数据跳过，等下次更新 Key 时补齐
+    }
+  }
+  if (updated) broadcastDataChanged();
 }
 
 export function getProviderMetas() {
@@ -107,6 +127,7 @@ export async function addCredential(input: AddCredentialInput): Promise<ActionRe
     name,
     note: input.note.trim(),
     secret_ciphertext: secretCiphertext,
+    key_last4: last4Of(apiKey),
     fields_json: JSON.stringify(fields),
     kind: meta.kind,
     created_at: nowIso,
@@ -153,6 +174,7 @@ export async function updateCredential(
   const now = Date.now();
   const nowIso = new Date(now).toISOString();
   let newSecret = row.secret_ciphertext;
+  let newKeyLast4 = row.key_last4 ?? '';
   let newPayload: SnapshotPayload | null = null;
   let didFetch = false;
 
@@ -162,12 +184,14 @@ export async function updateCredential(
       try {
         newPayload = await provider.fetchPayload({ apiKey: newKey, fields: newFields });
         newSecret = await encryptSecret(newKey);
+        newKeyLast4 = last4Of(newKey);
         didFetch = true;
       } catch (err) {
         return { ok: false, error: err instanceof Error ? err.message : '校验失败' };
       }
     } else {
       newSecret = await encryptSecret(newKey);
+      newKeyLast4 = last4Of(newKey);
     }
   }
 
@@ -185,6 +209,7 @@ export async function updateCredential(
     name,
     note,
     secret_ciphertext: newSecret,
+    key_last4: newKeyLast4,
     fields_json: JSON.stringify(newFields),
     updated_at: nowIso,
     ...(didFetch

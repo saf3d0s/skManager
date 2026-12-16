@@ -1,19 +1,30 @@
 import { app, BrowserWindow, powerMonitor, session, shell } from 'electron';
+import { existsSync } from 'node:fs';
 import { join } from 'node:path';
 import { closeDb, initDb } from './db';
 import { registerIpc } from './ipc';
 import { startScheduler, stopScheduler } from './scheduler';
-import { refreshAll } from './service';
+import { backfillKeyLast4, refreshAll } from './service';
 
 let mainWindow: BrowserWindow | null = null;
 
+function resolveAppIcon(): string | null {
+  const candidates = [
+    join(app.getAppPath(), 'build', 'icon.png'),
+    join(__dirname, '../../build/icon.png'),
+  ];
+  return candidates.find((candidate) => existsSync(candidate)) ?? null;
+}
+
 function createWindow(): void {
+  const appIcon = resolveAppIcon();
   mainWindow = new BrowserWindow({
     width: 1080,
     height: 760,
     minWidth: 860,
     minHeight: 600,
     title: 'skManager',
+    icon: appIcon ?? undefined,
     show: false,
     backgroundColor: '#EFEFF2',
     webPreferences: {
@@ -71,6 +82,13 @@ if (!gotLock) {
 
     initDb(join(app.getPath('userData'), 'skmanager.db'));
     registerIpc();
+    void backfillKeyLast4();
+
+    // 开发模式下替换 Dock 图标，打包后由应用包内的 icon.icns 提供
+    if (process.platform === 'darwin' && process.env.ELECTRON_RENDERER_URL) {
+      const devIcon = resolveAppIcon();
+      if (devIcon && app.dock) app.dock.setIcon(devIcon);
+    }
 
     // 生产构建下收紧渲染进程的 CSP；开发模式保留 Vite HMR 所需的内联脚本与连接
     if (!process.env.ELECTRON_RENDERER_URL) {

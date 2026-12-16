@@ -1,3 +1,7 @@
+<p align="center">
+  <img src="build/icon.png" alt="skManager logo" width="120" height="120" />
+</p>
+
 # skManager
 
 一个本地运行的 AI API Key 余额与用量管理桌面工具，基于 Electron + React + TypeScript 开发，支持 macOS 与 Windows。
@@ -14,7 +18,7 @@
 - **行式密钥列表**：每行显示模型名字、SK、余额与备注，资金账户与 Token 配额分组展示，组内按余额从高到低排序。
 - **自动更新**：默认每 1 分钟刷新，可在设置中自定义间隔，支持「秒」和「分钟」两种单位（5 秒 ~ 24 小时），修改后立即生效。
 - **详情页**：余额构成、充值/赠送拆分、7 天 / 30 天每日消耗柱状图、Key 查看与复制、手动刷新、编辑与删除。
-- **SK 显示方式**：界面不做掩码脱敏，默认以圆点隐藏，点击眼睛图标显示完整 Key，再次点击隐藏；详情页支持一键复制。
+- **SK 显示方式**：界面不做脱敏，默认显示为 `sk-••••••••` + Key 末 4 位（如 `sk-••••••••7f2a`），点击眼睛图标显示完整 Key，再次点击隐藏；详情页支持一键复制。
 - **编辑与删除**：列表行右侧与详情页均提供编辑、删除入口；修改名称、备注、API Key、接口地址或席位额度；删除需二次确认并清理关联数据。
 - **本地安全存储**：API Key 使用系统安全存储加密后写入本地 SQLite；渲染进程默认接触不到明文 Key。
 - **深浅色主题**：支持跟随系统、浅色、深色三种外观。
@@ -169,6 +173,8 @@ data.account.balance
 
 ```text
 skManager/
+├─ assets/                        # README 界面预览截图
+├─ build/                         # 应用图标（icon.svg / icon.png / icon.icns / icon.ico）
 ├─ src/
 │  ├─ shared/
 │  │  └─ types.ts                 # 主进程 / Preload / 渲染层共享类型与 API 契约

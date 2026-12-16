@@ -3,6 +3,7 @@ import type { CredentialSummary, OverviewData, Settings } from '@shared/types';
 import { formatMoney, formatTokens, intervalLabel, relativeTime } from '../format';
 import { KeyText } from './KeyText';
 import { ChevronRightIcon, PencilIcon, SettingsIcon, TrashIcon } from './Icons';
+import logo from '../assets/logo.png';
 
 type Filter = 'all' | 'money' | 'quota';
 
@@ -143,7 +144,7 @@ function CredentialRow({
         </span>
       </div>
       <div className="skCol">
-        <KeyText credentialId={item.id} />
+        <KeyText credentialId={item.id} keyLast4={item.keyLast4} />
       </div>
       <div className="balCol">
         <span className="balValue">{balance.main}</span>
@@ -234,7 +235,10 @@ export function ListPage({
     <div className="page">
       <header className="pageHead">
         <div>
-          <h1 className="appTitle">我的密钥</h1>
+          <div className="titleRow">
+            <img className="brandLogo" src={logo} alt="" width={28} height={28} />
+            <h1 className="appTitle">我的密钥</h1>
+          </div>
           <div className="caption">
             {credentials.length > 0 ? `更新于 ${relativeTime(lastCheckedAt, now)} · ` : ''}
             {pollLabel}自动更新

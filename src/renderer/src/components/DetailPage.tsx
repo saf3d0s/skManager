@@ -275,7 +275,7 @@ export function DetailPage({
 
       <div className="keyPanel">
         <span className="fieldLabel">API Key</span>
-        <KeyText credentialId={detail.id} variant="box" showCopy />
+        <KeyText credentialId={detail.id} variant="box" showCopy keyLast4={detail.keyLast4} />
       </div>
 
       <div className="detailGrid">
