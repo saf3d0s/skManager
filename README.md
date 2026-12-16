@@ -4,7 +4,7 @@
 
 # skManager
 
-一个本地运行的 AI API Key 余额与用量管理桌面工具，基于 Electron + React + TypeScript 开发，当前提供 macOS（Apple Silicon）安装包。
+一个本地运行的 AI API Key 余额与用量管理桌面工具，基于 Electron + React + TypeScript 开发，支持 macOS 与 Windows。
 
 用于集中保存 DeepSeek 以及自定义接口凭证，自动刷新余额、汇总资金总览、估算每日消耗，并在本地安全存储 API Key。
 
@@ -56,10 +56,11 @@ npm run dev
 GitHub Releases 中提供构建好的安装包（见仓库右侧 Releases）：
 
 - **macOS（Apple Silicon / arm64）**：`skManager-<version>-arm64.dmg`
+- **Windows（x64）**：`skManager-<version>-setup-x64.exe`（NSIS 安装程序，可通过下方方式自行构建）
 
-> Windows 版本当前暂停构建，不随 Release 发布；`.github/workflows/build-windows.yml` 仅保留手动触发（`workflow_dispatch`）能力。
+Windows 安装包可以在 Windows 环境本地执行 `npm run package` 构建，或在 GitHub Actions 中手动触发 `Build Windows Installer` 工作流（`workflow_dispatch`）于 `windows-latest` 上生成 x64 安装程序并上传为构建产物。当前 Release 仅提供 macOS 安装包，Windows 版本暂不在本地构建。
 
-> 注意：当前安装包未配置 Apple 代码签名/公证，首次运行时系统可能弹出安全提示，请选择允许或右键打开。
+> 注意：当前安装包未配置 Apple 代码签名/公证与 Windows 代码签名，首次运行时系统可能弹出安全提示，请选择允许或右键打开。
 
 ### 常用脚本
 
@@ -259,14 +260,14 @@ data.account.balance
 - React 19 + TypeScript 5
 - Node 内置 `node:sqlite`（`DatabaseSync`）持久化
 - Electron `safeStorage` 加密
-- electron-builder 打包（macOS dmg）
+- electron-builder 打包（macOS dmg / Windows NSIS）
 
 ## 项目结构
 
 ```text
 skManager/
 ├─ .github/workflows/
-│  └─ build-windows.yml           # GitHub Actions：手动触发构建 Windows x64 安装程序（当前暂停）
+│  └─ build-windows.yml           # GitHub Actions：手动触发构建 Windows x64 安装程序
 ├─ assets/                        # README 界面预览截图
 ├─ build/                         # 应用图标（icon.svg / icon.png / icon.icns / icon.ico）
 ├─ src/
