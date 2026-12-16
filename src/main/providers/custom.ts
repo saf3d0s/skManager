@@ -46,6 +46,21 @@ export const customMeta: ProviderMeta = {
       required: false,
     },
     {
+      name: 'checkMode',
+      label: '校验方式',
+      type: 'text',
+      placeholder: 'models 或 request',
+      required: false,
+    },
+    {
+      name: 'checkBaseUrl',
+      label: '接口地址（Base URL）',
+      type: 'text',
+      placeholder: '如 https://api.example.com/v1，将自动请求 /models',
+      required: false,
+      wide: true,
+    },
+    {
       name: 'checkUrl',
       label: '校验接口地址',
       type: 'text',
@@ -121,6 +136,118 @@ function parseHttpUrl(raw: string, label: string): URL {
     throw new Error(`${label}仅支持 http:// 或 https://`);
   }
   return url;
+}
+
+const MAX_MODELS_RESPONSE_BYTES = 4 * 1024 * 1024;
+
+function readModelIds(data: unknown): string[] {
+  const listing =
+    data !== null && typeof data === 'object' ? (data as { data?: unknown; models?: unknown }) : null;
+  let entries: Array<{ key?: string; raw: unknown }> = [];
+  let fromModelsArray = false;
+
+  if (Array.isArray(listing?.data)) {
+    entries = listing.data.map((raw) => ({ raw }));
+  } else if (Array.isArray(listing?.models)) {
+    fromModelsArray = true;
+    entries = listing.models.map((raw) => ({ raw }));
+  } else if (listing?.models !== null && typeof listing?.models === 'object') {
+    entries = Object.entries(listing.models as Record<string, unknown>)
+      .filter(([, raw]) => raw !== null && typeof raw === 'object' && !Array.isArray(raw))
+      .map(([key, raw]) => ({ key, raw }));
+  } else {
+    throw new Error('模型列表接口返回的 JSON 中没有有效的模型列表（需要 data 或 models 字段）');
+  }
+
+  const ids: string[] = [];
+  const seen = new Set<string>();
+  for (const { key, raw } of entries) {
+    if (raw === null || typeof raw !== 'object' || Array.isArray(raw)) continue;
+    const entry = raw as {
+      id?: unknown;
+      name?: unknown;
+      supportedGenerationMethods?: unknown;
+    };
+    const methods = entry.supportedGenerationMethods;
+    if (Array.isArray(methods) && !methods.includes('generateContent')) continue;
+    let id: string | null = null;
+    if (typeof entry.id === 'string' && entry.id.trim()) {
+      id = entry.id.trim();
+    } else if (typeof key === 'string' && key.trim()) {
+      id = key.trim();
+    } else if (typeof entry.name === 'string' && entry.name.trim()) {
+      const name = entry.name.trim();
+      id = name.startsWith('models/') ? name.slice('models/'.length) : name;
+    }
+    if (!id) continue;
+    if (fromModelsArray && id.startsWith('models/')) id = id.slice('models/'.length);
+    if (!id || seen.has(id)) continue;
+    seen.add(id);
+    ids.push(id);
+  }
+  if (ids.length === 0) throw new Error('模型列表接口未返回任何可用模型');
+  return ids;
+}
+
+export async function verifyModelList(
+  apiKey: string,
+  fields: Record<string, string>,
+): Promise<SnapshotPayload> {
+  const key = apiKey.trim();
+  if (!key) throw new Error('请填写 API Key');
+
+  const rawBaseUrl = (fields.checkBaseUrl ?? '').trim();
+  if (!rawBaseUrl) throw new Error('请填写接口地址');
+  const base = rawBaseUrl.replace(/\/+$/, '');
+  if (base.endsWith('/models')) {
+    parseHttpUrl(base, '接口地址');
+  } else {
+    parseHttpUrl(`${base}/models`, '接口地址');
+  }
+  const modelsUrl = base.endsWith('/models') ? base : `${base}/models`;
+
+  let res: Response;
+  try {
+    res = await fetch(modelsUrl, {
+      method: 'GET',
+      headers: {
+        Authorization: `Bearer ${key}`,
+        Accept: 'application/json',
+      },
+      signal: AbortSignal.timeout(10000),
+    });
+  } catch (err) {
+    const name = err instanceof Error ? err.name : '';
+    if (name === 'TimeoutError' || name === 'AbortError') {
+      throw new Error('连接模型列表接口超时，请检查地址和网络后重试');
+    }
+    throw new Error('无法连接模型列表接口，请检查地址和网络后重试');
+  }
+
+  if (res.status === 401 || res.status === 403) {
+    await res.body?.cancel().catch(() => {});
+    throw new Error('API Key 无效或已失效（401）');
+  }
+  if (res.status === 429) {
+    await res.body?.cancel().catch(() => {});
+    throw new Error('请求过于频繁，已触发限流（429），稍后自动重试');
+  }
+  if (!res.ok) {
+    await res.body?.cancel().catch(() => {});
+    throw new Error(`模型列表接口返回异常（${res.status}）`);
+  }
+
+  const text = await res.text();
+  if (text.length > MAX_MODELS_RESPONSE_BYTES) {
+    throw new Error('模型列表接口返回内容过大，已中止解析');
+  }
+  let data: unknown;
+  try {
+    data = JSON.parse(text);
+  } catch {
+    throw new Error('模型列表接口返回的内容不是有效 JSON');
+  }
+  return { models: readModelIds(data) };
 }
 
 export async function verifyCustomKey(

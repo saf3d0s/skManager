@@ -12,10 +12,30 @@ interface CredentialModalProps {
 }
 
 type CustomMode = 'stored' | 'validate' | 'balance';
+type CheckMode = 'models' | 'request';
+
+const CHECK_MODE_FIELDS: Record<CheckMode, string[]> = {
+  models: ['checkBaseUrl'],
+  request: ['checkUrl', 'checkMethod', 'checkBody'],
+};
+
+const CHECK_ALL_FIELDS = ['checkMode', 'checkBaseUrl', 'checkUrl', 'checkMethod', 'checkBody'];
+
+const CHECK_MODE_TABS: Array<{ id: CheckMode; label: string }> = [
+  { id: 'models', label: '模型列表' },
+  { id: 'request', label: '自定义请求' },
+];
+
+const CHECK_MODE_HINTS: Record<CheckMode, string> = {
+  models:
+    '以 GET 请求 {接口地址}/models 并携带 Bearer <API Key>：2xx 且返回合法模型列表（data 或 models）即判定有效，同时保存模型列表；每次自动刷新会重新校验，不计入总览。',
+  request:
+    '携带 Bearer <API Key> 请求校验接口：2xx 判定有效，401/403 判定失效；适合没有模型列表接口的订阅类 Key。每次自动刷新会重新校验，不计入总览。',
+};
 
 const CUSTOM_MODE_FIELDS: Record<CustomMode, string[]> = {
   stored: [],
-  validate: ['checkUrl', 'checkMethod', 'checkBody'],
+  validate: [...CHECK_ALL_FIELDS],
   balance: ['endpoint', 'totalPath', 'toppedUpPath', 'grantedPath', 'currency'],
 };
 
@@ -36,14 +56,65 @@ const CUSTOM_MODE_HINTS: Record<CustomMode, string> = {
 };
 
 function inferCustomMode(fields: Record<string, string>): CustomMode {
-  if ((fields.checkUrl ?? '').trim()) return 'validate';
+  const checkMode = (fields.checkMode ?? '').trim();
+  if (
+    (fields.checkUrl ?? '').trim() ||
+    (fields.checkBaseUrl ?? '').trim() ||
+    checkMode === 'models' ||
+    checkMode === 'request'
+  ) {
+    return 'validate';
+  }
   if ((fields.endpoint ?? '').trim()) return 'balance';
   return 'stored';
 }
 
-function validateCustomForSubmit(mode: CustomMode, fields: Record<string, string>): string | null {
+function inferCheckMode(fields: Record<string, string>): CheckMode {
+  const mode = (fields.checkMode ?? '').trim();
+  if (mode === 'models') return 'models';
+  if (mode === 'request') return 'request';
+  return (fields.checkBaseUrl ?? '').trim() ? 'models' : 'request';
+}
+
+function apiKeyFormatError(raw: string): string | null {
+  const value = raw.trim();
+  if (!value) return null;
+  if (/^[A-Z][A-Z0-9_]*=[^=]/.test(value)) {
+    return 'API Key 格式无效：请直接粘贴 Key，不要包含 NAME=value';
+  }
+  if (
+    (value.startsWith('"') && value.endsWith('"')) ||
+    (value.startsWith("'") && value.endsWith("'")) ||
+    (value.startsWith('`') && value.endsWith('`'))
+  ) {
+    return 'API Key 格式无效：请去掉首尾引号后重试';
+  }
+  if (!/^[\x21-\x7E]+$/.test(value)) {
+    return 'API Key 格式无效：仅支持可打印 ASCII 字符，不能包含空格或换行';
+  }
+  return null;
+}
+
+function validateCustomForSubmit(
+  mode: CustomMode,
+  checkMode: CheckMode,
+  fields: Record<string, string>,
+): string | null {
   if (mode === 'stored') return null;
   if (mode === 'validate') {
+    if (checkMode === 'models') {
+      const baseUrl = (fields.checkBaseUrl ?? '').trim();
+      if (!baseUrl) return '请填写接口地址';
+      try {
+        const url = new URL(baseUrl);
+        if (url.protocol !== 'http:' && url.protocol !== 'https:') {
+          return '接口地址仅支持 http:// 或 https://';
+        }
+      } catch {
+        return '接口地址格式无效，请填写 http:// 或 https:// 开头的地址';
+      }
+      return null;
+    }
     const checkUrl = (fields.checkUrl ?? '').trim();
     if (!checkUrl) return '请填写校验接口地址';
     try {
@@ -85,6 +156,7 @@ export function CredentialModal({
   const [apiKey, setApiKey] = useState('');
   const [fields, setFields] = useState<Record<string, string>>({});
   const [customMode, setCustomMode] = useState<CustomMode>('stored');
+  const [checkMode, setCheckMode] = useState<CheckMode>('models');
   const [showKey, setShowKey] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [loadingDetail, setLoadingDetail] = useState(mode === 'edit');
@@ -112,6 +184,7 @@ export function CredentialModal({
         setNote(detail.note);
         setFields(loadedFields);
         setCustomMode(inferCustomMode(loadedFields));
+        setCheckMode(inferCheckMode(loadedFields));
         setError(null);
       })
       .catch((err: unknown) => {
@@ -139,6 +212,13 @@ export function CredentialModal({
       setError('请填写 API Key');
       return;
     }
+    if (apiKey.trim()) {
+      const keyError = apiKeyFormatError(apiKey);
+      if (keyError) {
+        setError(keyError);
+        return;
+      }
+    }
     for (const field of meta.fields) {
       if (field.required && !String(fields[field.name] ?? '').trim()) {
         setError(`请填写${field.label}`);
@@ -146,12 +226,14 @@ export function CredentialModal({
       }
     }
     if (meta.id === 'custom') {
-      const customError = validateCustomForSubmit(customMode, fields);
+      const customError = validateCustomForSubmit(customMode, checkMode, fields);
       if (customError) {
         setError(customError);
         return;
       }
     }
+    const fieldsToSave =
+      meta.id === 'custom' && customMode === 'validate' ? { ...fields, checkMode } : fields;
 
     setSubmitting(true);
     try {
@@ -161,7 +243,7 @@ export function CredentialModal({
           name: trimmedName,
           note: note.trim(),
           apiKey: apiKey.trim(),
-          fields,
+          fields: fieldsToSave,
         });
         if (!result.ok) {
           setError(result.error ?? '保存失败');
@@ -172,7 +254,7 @@ export function CredentialModal({
         const input: UpdateCredentialInput = {
           name: trimmedName,
           note: note.trim(),
-          fields,
+          fields: fieldsToSave,
         };
         if (apiKey.trim()) input.apiKey = apiKey.trim();
         const result = await window.sk.credentials.update(credentialId, input);
@@ -191,14 +273,25 @@ export function CredentialModal({
 
   const handleCustomModeChange = (next: CustomMode) => {
     setCustomMode(next);
+    if (next === 'validate') setCheckMode('models');
     setFields((prev) => {
       const nextFields = { ...prev };
       for (const name of CUSTOM_ALL_FIELDS) {
         if (!CUSTOM_MODE_FIELDS[next].includes(name)) nextFields[name] = '';
       }
-      if (next === 'validate' && !(nextFields.checkMethod ?? '').trim()) {
-        nextFields.checkMethod = 'GET';
-      }
+      if (next === 'validate') nextFields.checkMode = 'models';
+      return nextFields;
+    });
+    setError(null);
+  };
+
+  const handleCheckModeChange = (next: CheckMode) => {
+    setCheckMode(next);
+    setFields((prev) => {
+      const nextFields = { ...prev };
+      for (const name of CHECK_ALL_FIELDS) nextFields[name] = '';
+      nextFields.checkMode = next;
+      if (next === 'request') nextFields.checkMethod = 'GET';
       return nextFields;
     });
     setError(null);
@@ -206,9 +299,19 @@ export function CredentialModal({
 
   const visibleFields =
     meta && providerId === 'custom'
-      ? meta.fields.filter((field) => CUSTOM_MODE_FIELDS[customMode].includes(field.name))
+      ? meta.fields.filter((field) =>
+          customMode === 'validate'
+            ? CHECK_MODE_FIELDS[checkMode].includes(field.name)
+            : CUSTOM_MODE_FIELDS[customMode].includes(field.name),
+        )
       : (meta?.fields ?? []);
-  const hint = meta ? (providerId === 'custom' ? CUSTOM_MODE_HINTS[customMode] : meta.hint) : '';
+  const hint = meta
+    ? providerId === 'custom'
+      ? customMode === 'validate'
+        ? CHECK_MODE_HINTS[checkMode]
+        : CUSTOM_MODE_HINTS[customMode]
+      : meta.hint
+    : '';
 
   return (
     <Modal
@@ -237,6 +340,7 @@ export function CredentialModal({
                     setProviderId(provider.id);
                     setFields({});
                     setCustomMode('stored');
+                    setCheckMode('models');
                     setError(null);
                   }}
                 >
@@ -306,6 +410,27 @@ export function CredentialModal({
                     className={`provTab ${customMode === tab.id ? 'active' : ''}`}
                     disabled={submitting}
                     onClick={() => handleCustomModeChange(tab.id)}
+                  >
+                    {tab.label}
+                  </button>
+                ))}
+              </div>
+            </div>
+          )}
+
+          {providerId === 'custom' && customMode === 'validate' && (
+            <div className="field">
+              <span className="fieldLabel">校验方式</span>
+              <div className="provTabs modeTabs" role="tablist" aria-label="自定义校验方式">
+                {CHECK_MODE_TABS.map((tab) => (
+                  <button
+                    key={tab.id}
+                    type="button"
+                    role="tab"
+                    aria-selected={checkMode === tab.id}
+                    className={`provTab ${checkMode === tab.id ? 'active' : ''}`}
+                    disabled={submitting}
+                    onClick={() => handleCheckModeChange(tab.id)}
                   >
                     {tab.label}
                   </button>

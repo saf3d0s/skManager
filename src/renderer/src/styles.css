@@ -775,6 +775,25 @@ button:disabled {
   overflow-wrap: anywhere;
 }
 
+.modelChips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  max-height: 168px;
+  overflow-y: auto;
+  padding: var(--spacer-4) 0;
+}
+
+.modelChip {
+  padding: 2px 8px;
+  background: var(--surface-muted);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-full);
+  color: var(--text);
+  font: var(--weight-medium) var(--text-caption) var(--font-mono);
+  overflow-wrap: anywhere;
+}
+
 .quotaBar {
   width: 100%;
   height: 8px;

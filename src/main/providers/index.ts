@@ -1,6 +1,6 @@
 import type { ProviderId, ProviderMeta, SnapshotPayload } from '@shared/types';
 import { deepseekMeta, fetchDeepSeekBalance } from './deepseek';
-import { customMeta, fetchCustomBalance, verifyCustomKey } from './custom';
+import { customMeta, fetchCustomBalance, verifyCustomKey, verifyModelList } from './custom';
 
 export interface ProviderRuntime {
   meta: ProviderMeta;
@@ -14,10 +14,14 @@ const providers: Record<ProviderId, ProviderRuntime> = {
   },
   custom: {
     meta: customMeta,
-    fetchPayload: ({ apiKey, fields }) =>
-      (fields.checkUrl ?? '').trim()
-        ? verifyCustomKey(apiKey, fields)
-        : fetchCustomBalance(apiKey, fields),
+    fetchPayload: ({ apiKey, fields }) => {
+      const checkMode = (fields.checkMode ?? '').trim();
+      const isModels =
+        checkMode === 'models' || (!checkMode && Boolean((fields.checkBaseUrl ?? '').trim()));
+      if (isModels) return verifyModelList(apiKey, fields);
+      if ((fields.checkUrl ?? '').trim()) return verifyCustomKey(apiKey, fields);
+      return fetchCustomBalance(apiKey, fields);
+    },
   },
 };
 

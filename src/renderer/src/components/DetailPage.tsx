@@ -152,10 +152,27 @@ function StoredPanel() {
   );
 }
 
-function VerifyPanel({ fields }: { fields: Record<string, string> }) {
-  const url = (fields.checkUrl ?? '').trim();
+function VerifyPanel({
+  fields,
+  models = [],
+}: {
+  fields: Record<string, string>;
+  models?: string[];
+}) {
+  const checkMode = (fields.checkMode ?? '').trim();
+  const baseUrl = (fields.checkBaseUrl ?? '').trim();
+  const isModels = checkMode === 'models' || (!checkMode && Boolean(baseUrl));
+  const url = isModels ? baseUrl : (fields.checkUrl ?? '').trim();
   const method = (fields.checkMethod ?? '').trim().toUpperCase() || 'GET';
   const body = (fields.checkBody ?? '').trim();
+  const normalizedBase = url.replace(/\/+$/, '');
+  const modelsEndpoint =
+    isModels && url
+      ? normalizedBase.endsWith('/models')
+        ? normalizedBase
+        : `${normalizedBase}/models`
+      : '';
+
   return (
     <div className="panel">
       <div className="panelHead">
@@ -163,19 +180,39 @@ function VerifyPanel({ fields }: { fields: Record<string, string> }) {
         <span className="caption">不计入总览</span>
       </div>
       <div className="verifyMeta">
-        <span className="fieldLabel">校验接口</span>
+        <span className="fieldLabel">{isModels ? '模型列表接口' : '校验接口'}</span>
         <code className="verifyUrl">
-          {method} {url || '—'}
+          {isModels ? `GET ${modelsEndpoint || '—'}` : `${method} ${url || '—'}`}
         </code>
       </div>
-      {method === 'POST' && body && (
+      {isModels && (
+        <div className="verifyMeta">
+          <span className="fieldLabel">
+            模型列表{models.length > 0 ? ` · ${models.length} 个` : ''}
+          </span>
+          {models.length > 0 ? (
+            <div className="modelChips">
+              {models.map((id) => (
+                <span className="modelChip" key={id}>
+                  {id}
+                </span>
+              ))}
+            </div>
+          ) : (
+            <span className="caption">暂无模型列表，校验成功后会保存</span>
+          )}
+        </div>
+      )}
+      {!isModels && method === 'POST' && body && (
         <div className="verifyMeta">
           <span className="fieldLabel">请求体</span>
           <code className="verifyUrl">{body}</code>
         </div>
       )}
       <div className="hintLine">
-        通过校验接口返回的 HTTP 状态判断 Key 是否有效（2xx 有效，401/403 失效）；每次自动刷新会重新校验，不查询余额，也不计入首页资金总览。
+        {isModels
+          ? '以 GET 请求模型列表接口（2xx 且包含合法模型列表判定有效），同时保存返回的模型列表；每次自动刷新会重新校验，不查询余额，也不计入首页资金总览。'
+          : '通过校验接口返回的 HTTP 状态判断 Key 是否有效（2xx 有效，401/403 失效）；每次自动刷新会重新校验，不查询余额，也不计入首页资金总览。'}
       </div>
     </div>
   );
@@ -346,7 +383,7 @@ export function DetailPage({
       {detail.kind === 'stored' ? (
         <StoredPanel />
       ) : detail.kind === 'verify' ? (
-        <VerifyPanel fields={detail.fields} />
+        <VerifyPanel fields={detail.fields} models={detail.models} />
       ) : (
         <div className="detailGrid">
           {detail.kind === 'money' ? <MoneyPanel money={detail.money} /> : <QuotaPanel quota={detail.quota} />}

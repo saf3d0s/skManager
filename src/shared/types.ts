@@ -39,6 +39,7 @@ export interface QuotaInfo {
 export interface SnapshotPayload {
   money?: MoneyBalance;
   quota?: QuotaInfo;
+  models?: string[];
 }
 
 export interface CredentialSummary {
@@ -54,6 +55,7 @@ export interface CredentialSummary {
   lastCheckedAt: number | null;
   money?: MoneyBalance;
   quota?: QuotaInfo;
+  models?: string[];
 }
 
 export interface CredentialDetail extends CredentialSummary {

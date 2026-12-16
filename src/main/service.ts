@@ -54,7 +54,25 @@ function toSummary(row: db.CredentialRow): CredentialSummary {
     lastCheckedAt: row.last_checked_at,
     money: latest?.payload.money,
     quota: latest?.payload.quota,
+    models: latest?.payload.models,
   };
+}
+
+function validateApiKeyFormat(key: string): string | null {
+  if (/^[A-Z][A-Z0-9_]*=[^=]/.test(key)) {
+    return 'API Key 格式无效：请直接粘贴 Key，不要包含 NAME=value';
+  }
+  if (
+    (key.startsWith('"') && key.endsWith('"')) ||
+    (key.startsWith("'") && key.endsWith("'")) ||
+    (key.startsWith('`') && key.endsWith('`'))
+  ) {
+    return 'API Key 格式无效：请去掉首尾引号后重试';
+  }
+  if (!/^[\x21-\x7E]+$/.test(key)) {
+    return 'API Key 格式无效：仅支持可打印 ASCII 字符，不能包含空格或换行';
+  }
+  return null;
 }
 
 export async function backfillKeyLast4(): Promise<void> {
@@ -94,7 +112,15 @@ export function getCredentialDetail(id: string): CredentialDetail {
 type CustomMode = 'stored' | 'validate' | 'balance';
 
 function customModeOf(fields: Record<string, string>): CustomMode {
-  if ((fields.checkUrl ?? '').trim()) return 'validate';
+  const checkMode = (fields.checkMode ?? '').trim();
+  if (
+    (fields.checkUrl ?? '').trim() ||
+    (fields.checkBaseUrl ?? '').trim() ||
+    checkMode === 'models' ||
+    checkMode === 'request'
+  ) {
+    return 'validate';
+  }
   if ((fields.endpoint ?? '').trim()) return 'balance';
   return 'stored';
 }
@@ -107,8 +133,28 @@ function desiredKindOf(providerId: string, metaKind: 'money' | 'quota' | 'verify
   return { kind: metaKind, storageOnly: false };
 }
 
-function hasSnapshotData(payload: SnapshotPayload | null): payload is SnapshotPayload {
-  return !!payload && (payload.money !== undefined || payload.quota !== undefined);
+function shouldStoreSnapshot(
+  credentialId: string,
+  payload: SnapshotPayload | null,
+): payload is SnapshotPayload {
+  if (!payload) return false;
+  if (payload.money !== undefined || payload.quota !== undefined) return true;
+  if (!payload.models) return false;
+  const prev = db.getLatestSnapshot(credentialId)?.payload.models;
+  return JSON.stringify(prev ?? []) !== JSON.stringify(payload.models);
+}
+
+function parseHttpUrlOrError(raw: string, label: string): string | null {
+  let parsed: URL;
+  try {
+    parsed = new URL(raw);
+  } catch {
+    return `${label}格式无效，请填写 http:// 或 https:// 开头的地址`;
+  }
+  if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') {
+    return `${label}仅支持 http:// 或 https://`;
+  }
+  return null;
 }
 
 function validateCustomFields(providerId: string, fields: Record<string, string>): string | null {
@@ -117,49 +163,71 @@ function validateCustomFields(providerId: string, fields: Record<string, string>
   const totalPath = (fields.totalPath ?? '').trim();
   const toppedUpPath = (fields.toppedUpPath ?? '').trim();
   const grantedPath = (fields.grantedPath ?? '').trim();
+  const checkMode = (fields.checkMode ?? '').trim().toLowerCase();
+  const checkBaseUrl = (fields.checkBaseUrl ?? '').trim();
   const checkUrl = (fields.checkUrl ?? '').trim();
   const checkMethod = (fields.checkMethod ?? '').trim().toUpperCase();
   const checkBody = (fields.checkBody ?? '').trim();
 
-  if (checkUrl) {
-    if (endpoint || totalPath || toppedUpPath || grantedPath) {
-      return '「校验有效性」与「查询余额」不能同时配置，请只保留一种方式';
+  if (checkMode && checkMode !== 'models' && checkMode !== 'request') {
+    return '校验方式仅支持模型列表或自定义请求';
+  }
+  const isValidate =
+    checkMode === 'models' ||
+    checkMode === 'request' ||
+    Boolean(checkBaseUrl) ||
+    Boolean(checkUrl);
+
+  if (!isValidate) {
+    if (checkMethod || checkBody) {
+      return '填写请求方式或请求体前需先填写校验接口地址';
     }
-    let parsed: URL;
-    try {
-      parsed = new URL(checkUrl);
-    } catch {
-      return '校验接口地址格式无效，请填写 http:// 或 https:// 开头的地址';
-    }
-    if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') {
-      return '校验接口地址仅支持 http:// 或 https://';
-    }
-    if (checkMethod && checkMethod !== 'GET' && checkMethod !== 'POST') {
-      return '请求方式仅支持 GET 或 POST';
-    }
-    const method = checkMethod || 'GET';
-    if (checkBody) {
-      if (method === 'GET') return '请求体仅在 POST 请求方式下生效，请清空请求体或改用 POST';
-      try {
-        JSON.parse(checkBody);
-      } catch {
-        return '请求体不是有效的 JSON';
+    if (!endpoint && !totalPath) {
+      if (toppedUpPath || grantedPath) {
+        return '填写充值/赠送路径前需先填写接口地址与总余额字段路径';
       }
+      return null;
     }
+    if (!endpoint) return '请填写接口地址；若仅保管凭证，请同时留空接口地址与总余额字段路径';
+    if (!totalPath) return '请填写总余额字段路径；若仅保管凭证，请同时留空接口地址与总余额字段路径';
     return null;
   }
 
-  if (checkMethod || checkBody) {
-    return '填写请求方式或请求体前需先填写校验接口地址';
+  if (endpoint || totalPath || toppedUpPath || grantedPath) {
+    return '「校验有效性」与「查询余额」不能同时配置，请只保留一种方式';
   }
-  if (!endpoint && !totalPath) {
-    if (toppedUpPath || grantedPath) {
-      return '填写充值/赠送路径前需先填写接口地址与总余额字段路径';
+
+  const isModels = checkMode === 'models' || (!checkMode && Boolean(checkBaseUrl));
+  if (isModels) {
+    if (checkUrl) return '「模型列表」与「自定义请求」不能同时配置，请只保留一种校验方式';
+    if (!checkBaseUrl) return '请填写接口地址';
+    return parseHttpUrlOrError(checkBaseUrl, '接口地址');
+  }
+
+  if (checkBaseUrl) {
+    return '「模型列表」与「自定义请求」不能同时配置，请只保留一种校验方式';
+  }
+  if (!checkUrl) {
+    if (checkMode === 'request') return '请填写校验接口地址';
+    if (checkMethod || checkBody) {
+      return '填写请求方式或请求体前需先填写校验接口地址';
     }
     return null;
   }
-  if (!endpoint) return '请填写接口地址；若仅保管凭证，请同时留空接口地址与总余额字段路径';
-  if (!totalPath) return '请填写总余额字段路径；若仅保管凭证，请同时留空接口地址与总余额字段路径';
+  const urlError = parseHttpUrlOrError(checkUrl, '校验接口地址');
+  if (urlError) return urlError;
+  if (checkMethod && checkMethod !== 'GET' && checkMethod !== 'POST') {
+    return '请求方式仅支持 GET 或 POST';
+  }
+  const method = checkMethod || 'GET';
+  if (checkBody) {
+    if (method === 'GET') return '请求体仅在 POST 请求方式下生效，请清空请求体或改用 POST';
+    try {
+      JSON.parse(checkBody);
+    } catch {
+      return '请求体不是有效的 JSON';
+    }
+  }
   return null;
 }
 
@@ -172,6 +240,8 @@ export async function addCredential(input: AddCredentialInput): Promise<ActionRe
 
   const apiKey = input.apiKey.trim();
   if (!apiKey) return { ok: false, error: '请填写 API Key' };
+  const keyFormatError = validateApiKeyFormat(apiKey);
+  if (keyFormatError) return { ok: false, error: keyFormatError };
 
   const meta = provider.meta;
   const fields: Record<string, string> = {};
@@ -214,7 +284,7 @@ export async function addCredential(input: AddCredentialInput): Promise<ActionRe
     last_status: storageOnly ? 'unknown' : 'ok',
     last_error: null,
   });
-  if (hasSnapshotData(payload)) {
+  if (shouldStoreSnapshot(id, payload)) {
     db.insertSnapshot(id, now, payload);
   }
   broadcastDataChanged();
@@ -264,6 +334,8 @@ export async function updateCredential(
 
   const newKey = (input.apiKey ?? '').trim();
   if (newKey) {
+    const keyFormatError = validateApiKeyFormat(newKey);
+    if (keyFormatError) return { ok: false, error: keyFormatError };
     if (meta.autoRefresh && !storageOnly) {
       try {
         newPayload = await provider.fetchPayload({ apiKey: newKey, fields: newFields });
@@ -309,7 +381,7 @@ export async function updateCredential(
   }
 
   db.updateCredentialRow(id, patch);
-  if (hasSnapshotData(newPayload)) {
+  if (shouldStoreSnapshot(id, newPayload)) {
     db.insertSnapshot(id, now, newPayload);
   }
   broadcastDataChanged();
@@ -348,7 +420,7 @@ export async function refreshCredential(id: string): Promise<RefreshOneResult> {
     const apiKey = await decryptSecret(row.secret_ciphertext);
     const fields = parseJsonFields(row.fields_json);
     const payload = await provider.fetchPayload({ apiKey, fields });
-    if (hasSnapshotData(payload)) {
+    if (shouldStoreSnapshot(id, payload)) {
       db.insertSnapshot(id, now, payload);
     }
     db.updateCredentialRow(id, {

@@ -79,7 +79,11 @@ function OverviewCards({ overview }: { overview: OverviewData | null }) {
 
 function balanceTexts(item: CredentialSummary): { main: string; sub: string } {
   if (item.kind === 'verify') {
-    return { main: '—', sub: '仅校验有效性' };
+    const count = item.models?.length ?? 0;
+    return {
+      main: '—',
+      sub: count > 0 ? `仅校验有效性 · ${count} 个模型` : '仅校验有效性',
+    };
   }
   if (item.kind === 'stored') {
     return { main: '—', sub: '仅保管 · 不查询余额' };
