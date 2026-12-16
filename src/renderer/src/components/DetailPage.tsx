@@ -146,7 +146,36 @@ function StoredPanel() {
         该凭证仅用于本地保管，不会请求接口查询余额，也不计入首页资金总览。点击上方眼睛图标可显示完整 Key 并复制。
       </div>
       <div className="hintLine">
-        如需查询余额，请点击「编辑」，填写「接口地址」与「总余额字段路径」后保存即可开启自动查询。
+        如需查询余额或校验 Key 有效性，请点击「编辑」，选择对应保存方式并填写配置后保存即可。
+      </div>
+    </div>
+  );
+}
+
+function VerifyPanel({ fields }: { fields: Record<string, string> }) {
+  const url = (fields.checkUrl ?? '').trim();
+  const method = (fields.checkMethod ?? '').trim().toUpperCase() || 'GET';
+  const body = (fields.checkBody ?? '').trim();
+  return (
+    <div className="panel">
+      <div className="panelHead">
+        <span className="panelTitle">Key 有效性校验</span>
+        <span className="caption">不计入总览</span>
+      </div>
+      <div className="verifyMeta">
+        <span className="fieldLabel">校验接口</span>
+        <code className="verifyUrl">
+          {method} {url || '—'}
+        </code>
+      </div>
+      {method === 'POST' && body && (
+        <div className="verifyMeta">
+          <span className="fieldLabel">请求体</span>
+          <code className="verifyUrl">{body}</code>
+        </div>
+      )}
+      <div className="hintLine">
+        通过校验接口返回的 HTTP 状态判断 Key 是否有效（2xx 有效，401/403 失效）；每次自动刷新会重新校验，不查询余额，也不计入首页资金总览。
       </div>
     </div>
   );
@@ -249,6 +278,8 @@ export function DetailPage({
   const lastPoint = usage.length > 0 ? usage[usage.length - 1] : null;
   const todayText = lastPoint ? usageText(lastPoint.amount, detail.kind, currency) : '—';
   const pollLabel = settings ? intervalLabel(settings.pollIntervalSec) : '每 1 分钟';
+  const invalidKey =
+    detail.status === 'error' && /401|403|无效|失效/.test(detail.lastError ?? '');
 
   return (
     <div className="page">
@@ -265,21 +296,27 @@ export function DetailPage({
                 ? '余额型'
                 : detail.kind === 'quota'
                   ? '配额型'
-                  : '仅保管'}
+                  : detail.kind === 'verify'
+                    ? '有效性校验'
+                    : '仅保管'}
             </span>
             {detail.status === 'ok' && <span className="statusTag ok">正常</span>}
-            {detail.status === 'error' && <span className="statusTag error">刷新失败</span>}
+            {detail.status === 'error' && (
+              <span className="statusTag error">{invalidKey ? '401' : '刷新失败'}</span>
+            )}
           </div>
           <div className="caption">
             {detail.name}
             {detail.note ? ` · ${detail.note}` : ''}
             {detail.kind === 'stored'
               ? ' · 仅保管，不查询余额'
-              : ` · 更新于 ${relativeTime(detail.lastCheckedAt, now)}`}
+              : detail.kind === 'verify'
+                ? ` · 有效性校验，不计入总览 · 校验于 ${relativeTime(detail.lastCheckedAt, now)}`
+                : ` · 更新于 ${relativeTime(detail.lastCheckedAt, now)}`}
           </div>
         </div>
         <div className="headActions">
-          {detail.kind === 'money' && (
+          {(detail.kind === 'money' || detail.kind === 'verify') && (
             <button className="btn" type="button" onClick={() => void handleRefresh()} disabled={refreshing}>
               {refreshing ? '刷新中…' : '刷新'}
             </button>
@@ -295,7 +332,9 @@ export function DetailPage({
 
       {detail.status === 'error' && detail.lastError && (
         <div className="notice error">
-          刷新失败：{detail.lastError}。当前展示的是最近一次成功采样的数据。
+          {detail.kind === 'verify'
+            ? `校验失败：${detail.lastError}。`
+            : `刷新失败：${detail.lastError}。当前展示的是最近一次成功采样的数据。`}
         </div>
       )}
 
@@ -306,6 +345,8 @@ export function DetailPage({
 
       {detail.kind === 'stored' ? (
         <StoredPanel />
+      ) : detail.kind === 'verify' ? (
+        <VerifyPanel fields={detail.fields} />
       ) : (
         <div className="detailGrid">
           {detail.kind === 'money' ? <MoneyPanel money={detail.money} /> : <QuotaPanel quota={detail.quota} />}

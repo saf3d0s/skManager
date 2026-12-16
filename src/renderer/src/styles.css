@@ -759,6 +759,22 @@ button:disabled {
   line-height: 18px;
 }
 
+.verifyMeta {
+  display: grid;
+  gap: var(--spacer-4);
+}
+
+.verifyUrl {
+  display: block;
+  padding: var(--spacer-8) var(--spacer-12);
+  background: var(--surface-muted);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  color: var(--text);
+  font: var(--weight-medium) var(--text-code) var(--font-mono);
+  overflow-wrap: anywhere;
+}
+
 .quotaBar {
   width: 100%;
   height: 8px;
@@ -986,9 +1002,14 @@ button:disabled {
 }
 
 .modalActions {
+  position: sticky;
+  bottom: calc(-1 * var(--spacer-20));
   display: flex;
   justify-content: flex-end;
   gap: var(--spacer-8);
+  margin-bottom: calc(-1 * var(--spacer-20));
+  padding: var(--spacer-12) 0 var(--spacer-20);
+  background: var(--surface);
 }
 
 .provTabs {

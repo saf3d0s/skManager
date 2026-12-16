@@ -6,7 +6,7 @@ export const customMeta: ProviderMeta = {
   kind: 'money',
   autoRefresh: true,
   apiKeyLabel: 'API Key',
-  hint: '只填写名称、备注和 API Key 时仅作为本地保管，不请求接口；如填写「接口地址 + 总余额字段路径」则自动查询余额并计入总览。查询时以 GET 请求接口地址并携带 Authorization: Bearer <API Key>，字段路径支持 data.total_balance、balance_infos[0].total_balance。',
+  hint: '支持三种方式：仅保管（不发送请求）、校验有效性（通过接口判断订阅类 Key 是否有效）和查询余额（按 JSON 字段路径解析余额并计入总览）。所有请求都会携带 Authorization: Bearer <API Key>。',
   fields: [
     {
       name: 'endpoint',
@@ -44,6 +44,29 @@ export const customMeta: ProviderMeta = {
       type: 'text',
       placeholder: '默认 CNY',
       required: false,
+    },
+    {
+      name: 'checkUrl',
+      label: '校验接口地址',
+      type: 'text',
+      placeholder: '如 https://api.example.com/v1/models',
+      required: false,
+      wide: true,
+    },
+    {
+      name: 'checkMethod',
+      label: '请求方式',
+      type: 'text',
+      placeholder: 'GET 或 POST，默认 GET',
+      required: false,
+    },
+    {
+      name: 'checkBody',
+      label: '请求体 JSON（POST 可选）',
+      type: 'text',
+      placeholder: '如 {"model":"gpt-4o-mini","messages":[{"role":"user","content":"ping"}],"max_tokens":1}',
+      required: false,
+      wide: true,
     },
   ],
 };
@@ -87,6 +110,85 @@ function resolveAmount(data: unknown, path: string, label: string): number {
   return amount;
 }
 
+function parseHttpUrl(raw: string, label: string): URL {
+  let url: URL;
+  try {
+    url = new URL(raw);
+  } catch {
+    throw new Error(`${label}格式无效，请填写 http:// 或 https:// 开头的地址`);
+  }
+  if (url.protocol !== 'http:' && url.protocol !== 'https:') {
+    throw new Error(`${label}仅支持 http:// 或 https://`);
+  }
+  return url;
+}
+
+export async function verifyCustomKey(
+  apiKey: string,
+  fields: Record<string, string>,
+): Promise<SnapshotPayload> {
+  const key = apiKey.trim();
+  if (!key) throw new Error('请填写 API Key');
+
+  const rawUrl = (fields.checkUrl ?? '').trim();
+  if (!rawUrl) throw new Error('请填写校验接口地址');
+  const url = parseHttpUrl(rawUrl, '校验接口地址');
+
+  const method = (fields.checkMethod ?? '').trim().toUpperCase() || 'GET';
+  if (method !== 'GET' && method !== 'POST') {
+    throw new Error('请求方式仅支持 GET 或 POST');
+  }
+
+  const bodyText = (fields.checkBody ?? '').trim();
+  let body: string | undefined;
+  if (method === 'POST' && bodyText) {
+    try {
+      JSON.parse(bodyText);
+    } catch {
+      throw new Error('请求体不是有效的 JSON');
+    }
+    body = bodyText;
+  }
+
+  const headers: Record<string, string> = {
+    Authorization: `Bearer ${key}`,
+    Accept: 'application/json',
+  };
+  if (body) headers['Content-Type'] = 'application/json';
+
+  let res: Response;
+  try {
+    res = await fetch(url.toString(), {
+      method,
+      headers,
+      body,
+      signal: AbortSignal.timeout(10000),
+    });
+  } catch (err) {
+    const name = err instanceof Error ? err.name : '';
+    if (name === 'TimeoutError' || name === 'AbortError') {
+      throw new Error('连接校验接口超时，请检查地址和网络后重试');
+    }
+    throw new Error('无法连接校验接口，请检查地址和网络后重试');
+  }
+
+  if (res.status === 401 || res.status === 403) {
+    throw new Error('API Key 无效或已失效（401）');
+  }
+  if (res.status === 429) {
+    throw new Error('请求过于频繁，已触发限流（429），稍后自动重试');
+  }
+  if (!res.ok) {
+    throw new Error(`校验接口返回异常（${res.status}）`);
+  }
+  try {
+    await res.body?.cancel();
+  } catch {
+    // ignore body cancel errors
+  }
+  return {};
+}
+
 export async function fetchCustomBalance(
   apiKey: string,
   fields: Record<string, string>,
@@ -97,15 +199,7 @@ export async function fetchCustomBalance(
   const endpoint = (fields.endpoint ?? '').trim();
   if (!endpoint) throw new Error('请填写接口地址');
 
-  let url: URL;
-  try {
-    url = new URL(endpoint);
-  } catch {
-    throw new Error('接口地址格式无效，请填写 http:// 或 https:// 开头的地址');
-  }
-  if (url.protocol !== 'http:' && url.protocol !== 'https:') {
-    throw new Error('接口地址仅支持 http:// 或 https://');
-  }
+  const url = parseHttpUrl(endpoint, '接口地址');
 
   const totalPath = (fields.totalPath ?? '').trim();
   if (!totalPath) throw new Error('请填写总余额字段路径');

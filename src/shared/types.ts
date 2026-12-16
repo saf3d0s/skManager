@@ -1,5 +1,5 @@
 export type ProviderId = 'deepseek' | 'custom';
-export type AssetKind = 'money' | 'quota' | 'stored';
+export type AssetKind = 'money' | 'quota' | 'verify' | 'stored';
 export type CredentialStatus = 'ok' | 'error' | 'unknown';
 
 export interface ProviderField {

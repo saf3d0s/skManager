@@ -91,12 +91,69 @@ export function getCredentialDetail(id: string): CredentialDetail {
   };
 }
 
+type CustomMode = 'stored' | 'validate' | 'balance';
+
+function customModeOf(fields: Record<string, string>): CustomMode {
+  if ((fields.checkUrl ?? '').trim()) return 'validate';
+  if ((fields.endpoint ?? '').trim()) return 'balance';
+  return 'stored';
+}
+
+function desiredKindOf(providerId: string, metaKind: 'money' | 'quota' | 'verify' | 'stored', fields: Record<string, string>): { kind: 'money' | 'quota' | 'verify' | 'stored'; storageOnly: boolean } {
+  if (providerId !== 'custom') return { kind: metaKind, storageOnly: false };
+  const mode = customModeOf(fields);
+  if (mode === 'validate') return { kind: 'verify', storageOnly: false };
+  if (mode === 'stored') return { kind: 'stored', storageOnly: true };
+  return { kind: metaKind, storageOnly: false };
+}
+
+function hasSnapshotData(payload: SnapshotPayload | null): payload is SnapshotPayload {
+  return !!payload && (payload.money !== undefined || payload.quota !== undefined);
+}
+
 function validateCustomFields(providerId: string, fields: Record<string, string>): string | null {
   if (providerId !== 'custom') return null;
   const endpoint = (fields.endpoint ?? '').trim();
   const totalPath = (fields.totalPath ?? '').trim();
+  const toppedUpPath = (fields.toppedUpPath ?? '').trim();
+  const grantedPath = (fields.grantedPath ?? '').trim();
+  const checkUrl = (fields.checkUrl ?? '').trim();
+  const checkMethod = (fields.checkMethod ?? '').trim().toUpperCase();
+  const checkBody = (fields.checkBody ?? '').trim();
+
+  if (checkUrl) {
+    if (endpoint || totalPath || toppedUpPath || grantedPath) {
+      return '「校验有效性」与「查询余额」不能同时配置，请只保留一种方式';
+    }
+    let parsed: URL;
+    try {
+      parsed = new URL(checkUrl);
+    } catch {
+      return '校验接口地址格式无效，请填写 http:// 或 https:// 开头的地址';
+    }
+    if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') {
+      return '校验接口地址仅支持 http:// 或 https://';
+    }
+    if (checkMethod && checkMethod !== 'GET' && checkMethod !== 'POST') {
+      return '请求方式仅支持 GET 或 POST';
+    }
+    const method = checkMethod || 'GET';
+    if (checkBody) {
+      if (method === 'GET') return '请求体仅在 POST 请求方式下生效，请清空请求体或改用 POST';
+      try {
+        JSON.parse(checkBody);
+      } catch {
+        return '请求体不是有效的 JSON';
+      }
+    }
+    return null;
+  }
+
+  if (checkMethod || checkBody) {
+    return '填写请求方式或请求体前需先填写校验接口地址';
+  }
   if (!endpoint && !totalPath) {
-    if ((fields.toppedUpPath ?? '').trim() || (fields.grantedPath ?? '').trim()) {
+    if (toppedUpPath || grantedPath) {
       return '填写充值/赠送路径前需先填写接口地址与总余额字段路径';
     }
     return null;
@@ -127,7 +184,7 @@ export async function addCredential(input: AddCredentialInput): Promise<ActionRe
   const customError = validateCustomFields(meta.id, fields);
   if (customError) return { ok: false, error: customError };
 
-  const storageOnly = meta.id === 'custom' && !fields.endpoint;
+  const { kind: desiredKind, storageOnly } = desiredKindOf(meta.id, meta.kind, fields);
   let payload: SnapshotPayload | null = null;
   if (!storageOnly) {
     try {
@@ -150,14 +207,14 @@ export async function addCredential(input: AddCredentialInput): Promise<ActionRe
     secret_ciphertext: secretCiphertext,
     key_last4: last4Of(apiKey),
     fields_json: JSON.stringify(fields),
-    kind: storageOnly ? 'stored' : meta.kind,
+    kind: desiredKind,
     created_at: nowIso,
     updated_at: nowIso,
     last_checked_at: storageOnly ? null : now,
     last_status: storageOnly ? 'unknown' : 'ok',
     last_error: null,
   });
-  if (payload) {
+  if (hasSnapshotData(payload)) {
     db.insertSnapshot(id, now, payload);
   }
   broadcastDataChanged();
@@ -196,8 +253,7 @@ export async function updateCredential(
 
   const customError = validateCustomFields(meta.id, newFields);
   if (customError) return { ok: false, error: customError };
-  const storageOnly = meta.id === 'custom' && !newFields.endpoint;
-  const desiredKind = storageOnly ? 'stored' : meta.kind;
+  const { kind: desiredKind, storageOnly } = desiredKindOf(meta.id, meta.kind, newFields);
 
   const now = Date.now();
   const nowIso = new Date(now).toISOString();
@@ -253,7 +309,7 @@ export async function updateCredential(
   }
 
   db.updateCredentialRow(id, patch);
-  if (newPayload) {
+  if (hasSnapshotData(newPayload)) {
     db.insertSnapshot(id, now, newPayload);
   }
   broadcastDataChanged();
@@ -292,7 +348,9 @@ export async function refreshCredential(id: string): Promise<RefreshOneResult> {
     const apiKey = await decryptSecret(row.secret_ciphertext);
     const fields = parseJsonFields(row.fields_json);
     const payload = await provider.fetchPayload({ apiKey, fields });
-    db.insertSnapshot(id, now, payload);
+    if (hasSnapshotData(payload)) {
+      db.insertSnapshot(id, now, payload);
+    }
     db.updateCredentialRow(id, {
       last_checked_at: now,
       last_status: 'ok',

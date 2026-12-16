@@ -5,7 +5,7 @@ import { KeyText } from './KeyText';
 import { ChevronRightIcon, PencilIcon, SettingsIcon, TrashIcon } from './Icons';
 import logo from '../assets/logo.png';
 
-type Filter = 'all' | 'money' | 'quota' | 'stored';
+type Filter = 'all' | 'money' | 'quota' | 'verify' | 'stored';
 
 interface ListPageProps {
   credentials: CredentialSummary[];
@@ -27,7 +27,7 @@ function OverviewCards({ overview }: { overview: OverviewData | null }) {
         <div className="ovLeft">
           <span className="ovLabel">总览 · 全部资金余额</span>
           <span className="ovValue">—</span>
-          <span className="ovSub">暂无资金账户余额 · 仅保管凭证不计入</span>
+          <span className="ovSub">暂无资金账户余额 · 仅保管/校验凭证不计入</span>
         </div>
       </div>
     );
@@ -78,6 +78,9 @@ function OverviewCards({ overview }: { overview: OverviewData | null }) {
 }
 
 function balanceTexts(item: CredentialSummary): { main: string; sub: string } {
+  if (item.kind === 'verify') {
+    return { main: '—', sub: '仅校验有效性' };
+  }
   if (item.kind === 'stored') {
     return { main: '—', sub: '仅保管 · 不查询余额' };
   }
@@ -222,15 +225,16 @@ export function ListPage({
     return () => window.clearInterval(timer);
   }, []);
 
-  const { moneyRows, quotaRows, storedRows } = useMemo(() => {
+  const { moneyRows, quotaRows, verifyRows, storedRows } = useMemo(() => {
     const money = credentials
       .filter((c) => c.kind === 'money')
       .sort((a, b) => (b.money?.totalCents ?? -1) - (a.money?.totalCents ?? -1));
     const quota = credentials
       .filter((c) => c.kind === 'quota')
       .sort((a, b) => (b.quota?.remaining ?? -1) - (a.quota?.remaining ?? -1));
+    const verify = credentials.filter((c) => c.kind === 'verify');
     const stored = credentials.filter((c) => c.kind === 'stored');
-    return { moneyRows: money, quotaRows: quota, storedRows: stored };
+    return { moneyRows: money, quotaRows: quota, verifyRows: verify, storedRows: stored };
   }, [credentials]);
 
   const lastCheckedAt = useMemo(() => {
@@ -246,9 +250,13 @@ export function ListPage({
   const pollLabel = settings ? intervalLabel(settings.pollIntervalSec) : '每 1 分钟';
   const visibleMoney = filter === 'all' || filter === 'money' ? moneyRows : [];
   const visibleQuota = filter === 'all' || filter === 'quota' ? quotaRows : [];
+  const visibleVerify = filter === 'all' || filter === 'verify' ? verifyRows : [];
   const visibleStored = filter === 'all' || filter === 'stored' ? storedRows : [];
   const showTable =
-    visibleMoney.length > 0 || visibleQuota.length > 0 || visibleStored.length > 0;
+    visibleMoney.length > 0 ||
+    visibleQuota.length > 0 ||
+    visibleVerify.length > 0 ||
+    visibleStored.length > 0;
 
   return (
     <div className="page">
@@ -289,7 +297,7 @@ export function ListPage({
           <div className="emptyState">
             <div className="emptyTitle">还没有保存任何 SK</div>
             <div className="caption">
-              添加 DeepSeek API Key 后会每分钟自动更新余额；自定义接口支持查询余额或仅保管。
+              添加 DeepSeek API Key 后会每分钟自动更新余额；自定义接口支持查询余额、校验 Key 有效性或仅保管。
             </div>
             <button className="btn primary" type="button" onClick={onAdd}>
               ＋ 添加凭证
@@ -313,6 +321,15 @@ export function ListPage({
                 >
                   金额
                 </button>
+                {verifyRows.length > 0 && (
+                  <button
+                    type="button"
+                    className={`filterChip ${filter === 'verify' ? 'active' : ''}`}
+                    onClick={() => setFilter('verify')}
+                  >
+                    校验
+                  </button>
+                )}
                 {quotaRows.length > 0 && (
                   <button
                     type="button"
@@ -362,6 +379,20 @@ export function ListPage({
                   <>
                     <div className="groupLabel">Token 配额</div>
                     {visibleQuota.map((item) => (
+                      <CredentialRow
+                        key={item.id}
+                        item={item}
+                        onOpen={onOpen}
+                        onEdit={onEdit}
+                        onDelete={onDelete}
+                      />
+                    ))}
+                  </>
+                )}
+                {visibleVerify.length > 0 && (
+                  <>
+                    <div className="groupLabel">有效性校验</div>
+                    {visibleVerify.map((item) => (
                       <CredentialRow
                         key={item.id}
                         item={item}
