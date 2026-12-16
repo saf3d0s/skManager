@@ -118,6 +118,14 @@ function CredentialRow({
   onDelete: (id: string) => void;
 }) {
   const balance = balanceTexts(item);
+  const invalidKey =
+    item.status === 'error' && /401|403|无效|失效/.test(item.lastError ?? '');
+  const statusBadge =
+    item.status === 'ok'
+      ? { text: '正常', tone: 'ok', title: '最近一次刷新成功' }
+      : invalidKey
+        ? { text: '401', tone: 'error', title: item.lastError ?? 'API Key 无效或已失效' }
+        : null;
 
   return (
     <div
@@ -147,6 +155,11 @@ function CredentialRow({
         </span>
       </div>
       <div className="skCol">
+        {statusBadge && (
+          <span className={`keyStatusTag ${statusBadge.tone}`} title={statusBadge.title}>
+            {statusBadge.text}
+          </span>
+        )}
         <KeyText credentialId={item.id} keyLast4={item.keyLast4} showCopy />
       </div>
       <div className="balCol">

@@ -406,7 +406,7 @@ button:disabled {
 .tableHead,
 .row {
   display: grid;
-  grid-template-columns: minmax(0, 1.4fr) minmax(0, 1.3fr) minmax(0, 1.1fr) minmax(0, 0.9fr) auto;
+  grid-template-columns: minmax(0, 1.4fr) minmax(0, 1.6fr) minmax(0, 1.1fr) minmax(0, 0.8fr) auto;
   gap: var(--spacer-12);
   align-items: center;
 }
@@ -478,7 +478,33 @@ button:disabled {
 
 .skCol {
   display: flex;
+  align-items: center;
+  gap: var(--spacer-8);
   min-width: 0;
+}
+
+.keyStatusTag {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  padding: 1px 5px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-full);
+  font: var(--weight-medium) var(--text-caption) var(--font-sans);
+  line-height: 1.5;
+  white-space: nowrap;
+}
+
+.keyStatusTag.ok {
+  color: var(--success);
+  border-color: color-mix(in srgb, var(--success) 35%, var(--border));
+  background: color-mix(in srgb, var(--success) 8%, var(--surface));
+}
+
+.keyStatusTag.error {
+  color: var(--danger);
+  border-color: color-mix(in srgb, var(--danger) 35%, var(--border));
+  background: color-mix(in srgb, var(--danger) 8%, var(--surface));
 }
 
 .balCol {
