@@ -1,10 +1,8 @@
 name: Build Windows Installer
 
 on:
+  # Windows 版本当前暂停构建，仅在需要时手动触发
   workflow_dispatch:
-  push:
-    tags:
-      - 'v*'
 
 jobs:
   build-windows:
