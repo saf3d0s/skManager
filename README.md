@@ -4,8 +4,6 @@
 
 用于集中保存 DeepSeek、阿里百炼席位 Token 以及自定义余额接口的凭证，自动刷新余额、汇总资金总览、估算每日消耗，并在本地安全存储 API Key。
 
-![skManager 主界面](assets/screenshot-main.png)
-
 ## 功能特性
 
 - **多类型凭证管理**
@@ -20,6 +18,20 @@
 - **编辑与删除**：列表行右侧与详情页均提供编辑、删除入口；修改名称、备注、API Key、接口地址或席位额度；删除需二次确认并清理关联数据。
 - **本地安全存储**：API Key 使用系统安全存储加密后写入本地 SQLite；渲染进程默认接触不到明文 Key。
 - **深浅色主题**：支持跟随系统、浅色、深色三种外观。
+
+## 界面预览
+
+| 主界面（总览 + 密钥列表） | DeepSeek 详情页 |
+| --- | --- |
+| ![主界面](assets/screenshot-main.png) | ![DeepSeek 详情页](assets/screenshot-detail.png) |
+
+| 阿里百炼席位 Token 详情页 | 添加自定义接口凭证 |
+| --- | --- |
+| ![席位 Token 详情页](assets/screenshot-detail-token.png) | ![添加自定义接口](assets/screenshot-add-custom.png) |
+
+| 设置自动刷新间隔（秒 / 分钟） |
+| --- |
+| ![设置自动刷新间隔](assets/screenshot-settings.png) |
 
 ## 快速开始
 
