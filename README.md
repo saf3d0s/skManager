@@ -52,6 +52,17 @@ npm install
 npm run dev
 ```
 
+### 下载安装包
+
+GitHub Releases 中提供构建好的安装包（见仓库右侧 Releases）：
+
+- **macOS（Apple Silicon / arm64）**：`skManager-<version>-arm64.dmg`
+- **Windows（x64）**：`skManager-<version>-setup-x64.exe`（NSIS 安装程序，由 GitHub Actions 的 `Build Windows Installer` 工作流构建）
+
+Windows 安装包也可以在 Windows 环境本地执行 `npm run package` 构建。仓库内置 `.github/workflows/build-windows.yml`：推送 `v*` 标签或手动触发 `workflow_dispatch` 即可在 `windows-latest` 上生成 x64 安装程序并上传为构建产物。
+
+> 注意：当前安装包未配置 Apple 代码签名/公证与 Windows 代码签名，首次运行时系统可能弹出安全提示，请选择允许或右键打开。
+
 ### 常用脚本
 
 | 命令 | 说明 |
@@ -219,6 +230,8 @@ data.account.balance
 
 ```text
 skManager/
+├─ .github/workflows/
+│  └─ build-windows.yml           # GitHub Actions：在 Windows 上构建 x64 安装程序
 ├─ assets/                        # README 界面预览截图
 ├─ build/                         # 应用图标（icon.svg / icon.png / icon.icns / icon.ico）
 ├─ src/
@@ -303,4 +316,4 @@ skManager/
 - 阿里百炼席位 Token 目前为手动维护额度，未对接自动额度查询接口。
 - 自定义接口仅支持 `GET` + `Authorization: Bearer` 认证，以及从 JSON 中按路径读取数值字段。
 - 自动启动、托盘常驻、数据导出等功能暂未包含。
-- 当前 `electron-builder` 未配置代码签名与公证，生成安装包仅用于本地验证/个人使用。
+- 当前 `electron-builder` 未配置代码签名与公证/Windows 代码签名，生成安装包仅用于本地验证/个人使用。
