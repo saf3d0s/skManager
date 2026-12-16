@@ -91,6 +91,21 @@ export function getCredentialDetail(id: string): CredentialDetail {
   };
 }
 
+function validateCustomFields(providerId: string, fields: Record<string, string>): string | null {
+  if (providerId !== 'custom') return null;
+  const endpoint = (fields.endpoint ?? '').trim();
+  const totalPath = (fields.totalPath ?? '').trim();
+  if (!endpoint && !totalPath) {
+    if ((fields.toppedUpPath ?? '').trim() || (fields.grantedPath ?? '').trim()) {
+      return '填写充值/赠送路径前需先填写接口地址与总余额字段路径';
+    }
+    return null;
+  }
+  if (!endpoint) return '请填写接口地址；若仅保管凭证，请同时留空接口地址与总余额字段路径';
+  if (!totalPath) return '请填写总余额字段路径；若仅保管凭证，请同时留空接口地址与总余额字段路径';
+  return null;
+}
+
 export async function addCredential(input: AddCredentialInput): Promise<ActionResult> {
   const provider = getProvider(input.providerId);
   if (!provider) return { ok: false, error: '不支持的供应商' };
@@ -109,11 +124,17 @@ export async function addCredential(input: AddCredentialInput): Promise<ActionRe
     if (value) fields[field.name] = value;
   }
 
-  let payload: SnapshotPayload;
-  try {
-    payload = await provider.fetchPayload({ apiKey, fields });
-  } catch (err) {
-    return { ok: false, error: err instanceof Error ? err.message : '校验失败' };
+  const customError = validateCustomFields(meta.id, fields);
+  if (customError) return { ok: false, error: customError };
+
+  const storageOnly = meta.id === 'custom' && !fields.endpoint;
+  let payload: SnapshotPayload | null = null;
+  if (!storageOnly) {
+    try {
+      payload = await provider.fetchPayload({ apiKey, fields });
+    } catch (err) {
+      return { ok: false, error: err instanceof Error ? err.message : '校验失败' };
+    }
   }
 
   const now = Date.now();
@@ -129,14 +150,16 @@ export async function addCredential(input: AddCredentialInput): Promise<ActionRe
     secret_ciphertext: secretCiphertext,
     key_last4: last4Of(apiKey),
     fields_json: JSON.stringify(fields),
-    kind: meta.kind,
+    kind: storageOnly ? 'stored' : meta.kind,
     created_at: nowIso,
     updated_at: nowIso,
-    last_checked_at: now,
-    last_status: 'ok',
+    last_checked_at: storageOnly ? null : now,
+    last_status: storageOnly ? 'unknown' : 'ok',
     last_error: null,
   });
-  db.insertSnapshot(id, now, payload);
+  if (payload) {
+    db.insertSnapshot(id, now, payload);
+  }
   broadcastDataChanged();
 
   return { ok: true, id };
@@ -171,6 +194,11 @@ export async function updateCredential(
     fieldsChanged = JSON.stringify(newFields) !== JSON.stringify(oldFields);
   }
 
+  const customError = validateCustomFields(meta.id, newFields);
+  if (customError) return { ok: false, error: customError };
+  const storageOnly = meta.id === 'custom' && !newFields.endpoint;
+  const desiredKind = storageOnly ? 'stored' : meta.kind;
+
   const now = Date.now();
   const nowIso = new Date(now).toISOString();
   let newSecret = row.secret_ciphertext;
@@ -180,7 +208,7 @@ export async function updateCredential(
 
   const newKey = (input.apiKey ?? '').trim();
   if (newKey) {
-    if (meta.autoRefresh) {
+    if (meta.autoRefresh && !storageOnly) {
       try {
         newPayload = await provider.fetchPayload({ apiKey: newKey, fields: newFields });
         newSecret = await encryptSecret(newKey);
@@ -195,7 +223,7 @@ export async function updateCredential(
     }
   }
 
-  if (!didFetch && fieldsChanged) {
+  if (!didFetch && fieldsChanged && !storageOnly) {
     try {
       const fetchKey = meta.autoRefresh ? await decryptSecret(row.secret_ciphertext) : '';
       newPayload = await provider.fetchPayload({ apiKey: fetchKey, fields: newFields });
@@ -205,17 +233,26 @@ export async function updateCredential(
     }
   }
 
-  db.updateCredentialRow(id, {
+  const patch: db.CredentialPatch = {
     name,
     note,
     secret_ciphertext: newSecret,
     key_last4: newKeyLast4,
     fields_json: JSON.stringify(newFields),
+    kind: desiredKind,
     updated_at: nowIso,
-    ...(didFetch
-      ? { last_checked_at: now, last_status: 'ok' as const, last_error: null }
-      : {}),
-  });
+  };
+  if (storageOnly) {
+    patch.last_checked_at = null;
+    patch.last_status = 'unknown';
+    patch.last_error = null;
+  } else if (didFetch) {
+    patch.last_checked_at = now;
+    patch.last_status = 'ok';
+    patch.last_error = null;
+  }
+
+  db.updateCredentialRow(id, patch);
   if (newPayload) {
     db.insertSnapshot(id, now, newPayload);
   }
@@ -248,7 +285,7 @@ export async function refreshCredential(id: string): Promise<RefreshOneResult> {
 
   const provider = getProvider(row.provider_id);
   if (!provider) return { ok: false, error: '不支持的供应商' };
-  if (!provider.meta.autoRefresh) return { ok: true };
+  if (!provider.meta.autoRefresh || row.kind === 'stored') return { ok: true };
 
   const now = Date.now();
   try {
@@ -291,7 +328,7 @@ async function doRefreshAll(): Promise<RefreshAllResult> {
   let failed = 0;
   for (const row of rows) {
     const provider = getProvider(row.provider_id);
-    if (!provider?.meta.autoRefresh) continue;
+    if (!provider?.meta.autoRefresh || row.kind === 'stored') continue;
     const result = await refreshCredential(row.id);
     if (result.ok) refreshed += 1;
     else failed += 1;

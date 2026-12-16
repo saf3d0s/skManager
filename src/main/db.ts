@@ -146,6 +146,7 @@ export type CredentialPatch = Partial<
     | 'secret_ciphertext'
     | 'key_last4'
     | 'fields_json'
+    | 'kind'
     | 'updated_at'
     | 'last_checked_at'
     | 'last_status'

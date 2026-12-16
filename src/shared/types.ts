@@ -1,5 +1,5 @@
 export type ProviderId = 'deepseek' | 'bailian' | 'custom';
-export type AssetKind = 'money' | 'quota';
+export type AssetKind = 'money' | 'quota' | 'stored';
 export type CredentialStatus = 'ok' | 'error' | 'unknown';
 
 export interface ProviderField {

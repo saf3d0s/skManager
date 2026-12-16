@@ -5,7 +5,7 @@ import { KeyText } from './KeyText';
 import { ChevronRightIcon, PencilIcon, SettingsIcon, TrashIcon } from './Icons';
 import logo from '../assets/logo.png';
 
-type Filter = 'all' | 'money' | 'quota';
+type Filter = 'all' | 'money' | 'quota' | 'stored';
 
 interface ListPageProps {
   credentials: CredentialSummary[];
@@ -78,6 +78,9 @@ function OverviewCards({ overview }: { overview: OverviewData | null }) {
 }
 
 function balanceTexts(item: CredentialSummary): { main: string; sub: string } {
+  if (item.kind === 'stored') {
+    return { main: '—', sub: '仅保管 · 不查询余额' };
+  }
   if (item.kind === 'money') {
     if (!item.money) {
       return {
@@ -206,14 +209,15 @@ export function ListPage({
     return () => window.clearInterval(timer);
   }, []);
 
-  const { moneyRows, quotaRows } = useMemo(() => {
+  const { moneyRows, quotaRows, storedRows } = useMemo(() => {
     const money = credentials
       .filter((c) => c.kind === 'money')
       .sort((a, b) => (b.money?.totalCents ?? -1) - (a.money?.totalCents ?? -1));
     const quota = credentials
       .filter((c) => c.kind === 'quota')
       .sort((a, b) => (b.quota?.remaining ?? -1) - (a.quota?.remaining ?? -1));
-    return { moneyRows: money, quotaRows: quota };
+    const stored = credentials.filter((c) => c.kind === 'stored');
+    return { moneyRows: money, quotaRows: quota, storedRows: stored };
   }, [credentials]);
 
   const lastCheckedAt = useMemo(() => {
@@ -227,9 +231,11 @@ export function ListPage({
   }, [credentials]);
 
   const pollLabel = settings ? intervalLabel(settings.pollIntervalSec) : '每 1 分钟';
-  const visibleMoney = filter === 'quota' ? [] : moneyRows;
-  const visibleQuota = filter === 'money' ? [] : quotaRows;
-  const showTable = visibleMoney.length > 0 || visibleQuota.length > 0;
+  const visibleMoney = filter === 'all' || filter === 'money' ? moneyRows : [];
+  const visibleQuota = filter === 'all' || filter === 'quota' ? quotaRows : [];
+  const visibleStored = filter === 'all' || filter === 'stored' ? storedRows : [];
+  const showTable =
+    visibleMoney.length > 0 || visibleQuota.length > 0 || visibleStored.length > 0;
 
   return (
     <div className="page">
@@ -240,7 +246,7 @@ export function ListPage({
             <h1 className="appTitle">我的密钥</h1>
           </div>
           <div className="caption">
-            {credentials.length > 0 ? `更新于 ${relativeTime(lastCheckedAt, now)} · ` : ''}
+            {lastCheckedAt ? `更新于 ${relativeTime(lastCheckedAt, now)} · ` : ''}
             {pollLabel}自动更新
           </div>
         </div>
@@ -301,6 +307,15 @@ export function ListPage({
                 >
                   Token
                 </button>
+                {storedRows.length > 0 && (
+                  <button
+                    type="button"
+                    className={`filterChip ${filter === 'stored' ? 'active' : ''}`}
+                    onClick={() => setFilter('stored')}
+                  >
+                    仅保管
+                  </button>
+                )}
               </div>
               <span className="caption">按余额从高到低</span>
             </div>
@@ -332,6 +347,20 @@ export function ListPage({
                   <>
                     <div className="groupLabel">Token 配额</div>
                     {visibleQuota.map((item) => (
+                      <CredentialRow
+                        key={item.id}
+                        item={item}
+                        onOpen={onOpen}
+                        onEdit={onEdit}
+                        onDelete={onDelete}
+                      />
+                    ))}
+                  </>
+                )}
+                {visibleStored.length > 0 && (
+                  <>
+                    <div className="groupLabel">仅保管</div>
+                    {visibleStored.map((item) => (
                       <CredentialRow
                         key={item.id}
                         item={item}

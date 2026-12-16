@@ -135,6 +135,23 @@ function QuotaPanel({ quota }: { quota?: QuotaInfo }) {
   );
 }
 
+function StoredPanel() {
+  return (
+    <div className="panel">
+      <div className="panelHead">
+        <span className="panelTitle">仅保管凭证</span>
+        <span className="caption">不请求接口</span>
+      </div>
+      <div className="hintLine">
+        该凭证仅用于本地保管，不会请求接口查询余额，也不计入首页资金总览。点击上方眼睛图标可显示完整 Key 并复制。
+      </div>
+      <div className="hintLine">
+        如需查询余额，请点击「编辑」，填写「接口地址」与「总余额字段路径」后保存即可开启自动查询。
+      </div>
+    </div>
+  );
+}
+
 export function DetailPage({
   credentialId,
   dataVersion,
@@ -243,13 +260,22 @@ export function DetailPage({
         <div>
           <div className="detailTitleRow">
             <h1 className="appTitle">{detail.providerName}</h1>
-            <span className="pill">{detail.kind === 'money' ? '余额型' : '席位 Token'}</span>
+            <span className="pill">
+              {detail.kind === 'money'
+                ? '余额型'
+                : detail.kind === 'quota'
+                  ? '席位 Token'
+                  : '仅保管'}
+            </span>
             {detail.status === 'ok' && <span className="statusTag ok">正常</span>}
             {detail.status === 'error' && <span className="statusTag error">刷新失败</span>}
           </div>
           <div className="caption">
             {detail.name}
-            {detail.note ? ` · ${detail.note}` : ''} · 更新于 {relativeTime(detail.lastCheckedAt, now)}
+            {detail.note ? ` · ${detail.note}` : ''}
+            {detail.kind === 'stored'
+              ? ' · 仅保管，不查询余额'
+              : ` · 更新于 ${relativeTime(detail.lastCheckedAt, now)}`}
           </div>
         </div>
         <div className="headActions">
@@ -278,39 +304,43 @@ export function DetailPage({
         <KeyText credentialId={detail.id} variant="box" showCopy keyLast4={detail.keyLast4} />
       </div>
 
-      <div className="detailGrid">
-        {detail.kind === 'money' ? <MoneyPanel money={detail.money} /> : <QuotaPanel quota={detail.quota} />}
+      {detail.kind === 'stored' ? (
+        <StoredPanel />
+      ) : (
+        <div className="detailGrid">
+          {detail.kind === 'money' ? <MoneyPanel money={detail.money} /> : <QuotaPanel quota={detail.quota} />}
 
-        <div className="panel">
-          <div className="panelHead">
-            <div className="panelTitleWrap">
-              <span className="panelTitle">每日消耗</span>
-              <span className="caption">今日 {todayText}</span>
+          <div className="panel">
+            <div className="panelHead">
+              <div className="panelTitleWrap">
+                <span className="panelTitle">每日消耗</span>
+                <span className="caption">今日 {todayText}</span>
+              </div>
+              <div className="seg">
+                <button
+                  type="button"
+                  className={`segItem ${range === 7 ? 'active' : ''}`}
+                  onClick={() => setRange(7)}
+                >
+                  7 天
+                </button>
+                <button
+                  type="button"
+                  className={`segItem ${range === 30 ? 'active' : ''}`}
+                  onClick={() => setRange(30)}
+                >
+                  30 天
+                </button>
+              </div>
             </div>
-            <div className="seg">
-              <button
-                type="button"
-                className={`segItem ${range === 7 ? 'active' : ''}`}
-                onClick={() => setRange(7)}
-              >
-                7 天
-              </button>
-              <button
-                type="button"
-                className={`segItem ${range === 30 ? 'active' : ''}`}
-                onClick={() => setRange(30)}
-              >
-                30 天
-              </button>
+            <DailyChart points={usage} kind={detail.kind} currency={currency} rangeDays={range} />
+            <div className="panelFoot">
+              根据采样差分估算 · {pollLabel}自动采样 · 单位：
+              {detail.kind === 'money' ? currency : 'tokens'}
             </div>
-          </div>
-          <DailyChart points={usage} kind={detail.kind} currency={currency} rangeDays={range} />
-          <div className="panelFoot">
-            根据采样差分估算 · {pollLabel}自动采样 · 单位：
-            {detail.kind === 'money' ? currency : 'tokens'}
           </div>
         </div>
-      </div>
+      )}
 
       {confirmDelete && (
         <DeleteCredentialModal
