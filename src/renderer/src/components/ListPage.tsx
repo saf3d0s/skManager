@@ -1,0 +1,350 @@
+import { useEffect, useMemo, useState } from 'react';
+import type { CredentialSummary, OverviewData, Settings } from '@shared/types';
+import { formatMoney, formatTokens, intervalLabel, relativeTime } from '../format';
+import { KeyText } from './KeyText';
+import { ChevronRightIcon, PencilIcon, SettingsIcon, TrashIcon } from './Icons';
+
+type Filter = 'all' | 'money' | 'quota';
+
+interface ListPageProps {
+  credentials: CredentialSummary[];
+  overview: OverviewData | null;
+  settings: Settings | null;
+  refreshing: boolean;
+  onRefresh: () => void;
+  onAdd: () => void;
+  onOpen: (id: string) => void;
+  onEdit: (id: string) => void;
+  onDelete: (id: string) => void;
+  onSettings: () => void;
+}
+
+function OverviewCards({ overview }: { overview: OverviewData | null }) {
+  if (!overview || overview.balances.length === 0) {
+    return (
+      <div className="overviewCard">
+        <div className="ovLeft">
+          <span className="ovLabel">总览 · 全部资金余额</span>
+          <span className="ovValue">—</span>
+          <span className="ovSub">暂无资金账户余额 · 席位 Token 暂不计入</span>
+        </div>
+      </div>
+    );
+  }
+
+  return (
+    <div className="overviewGrid">
+      {overview.balances.map((balance) => {
+        const total = balance.totalCents;
+        const toppedPct =
+          total > 0 ? Math.max(0, Math.min(100, (balance.toppedUpCents / total) * 100)) : 0;
+        const grantedPct =
+          total > 0 ? Math.max(0, Math.min(100, (balance.grantedCents / total) * 100)) : 0;
+
+        return (
+          <div className="overviewCard" key={balance.currency}>
+            <div className="ovLeft">
+              <span className="ovLabel">总览 · 全部资金余额</span>
+              <span className="ovValue">{formatMoney(total, balance.currency)}</span>
+              <span className="ovSub">
+                {balance.accountCount} 个资金账户 · 席位 Token 暂不计入
+                {overview.excludedAccounts > 0
+                  ? ` · ${overview.excludedAccounts} 个账户未计入`
+                  : ''}
+              </span>
+            </div>
+            <div className="ovRight">
+              <div className="splitBar" role="img" aria-label="余额构成">
+                <span className="segFill seg1" style={{ width: `${toppedPct}%` }} />
+                <span className="segFill seg2" style={{ width: `${grantedPct}%` }} />
+              </div>
+              <div className="legendRow">
+                <span className="legendItem">
+                  <i className="swatch sw1" />
+                  充值 {formatMoney(balance.toppedUpCents, balance.currency)}
+                </span>
+                <span className="legendItem">
+                  <i className="swatch sw2" />
+                  赠送 {formatMoney(balance.grantedCents, balance.currency)}
+                </span>
+              </div>
+            </div>
+          </div>
+        );
+      })}
+    </div>
+  );
+}
+
+function balanceTexts(item: CredentialSummary): { main: string; sub: string } {
+  if (item.kind === 'money') {
+    if (!item.money) {
+      return {
+        main: '—',
+        sub: item.status === 'error' ? '暂未获取到余额' : '等待首次更新',
+      };
+    }
+    const { totalCents, grantedCents, toppedUpCents, currency } = item.money;
+    return {
+      main: formatMoney(totalCents, currency),
+      sub:
+        grantedCents > 0
+          ? `含赠送 ${formatMoney(grantedCents, currency)}`
+          : `充值 ${formatMoney(toppedUpCents, currency)}`,
+    };
+  }
+
+  const quota = item.quota;
+  if (!quota) return { main: '—', sub: '等待录入额度' };
+  return {
+    main: formatTokens(quota.remaining),
+    sub: quota.total !== null ? `共 ${formatTokens(quota.total)} tokens` : 'tokens',
+  };
+}
+
+function CredentialRow({
+  item,
+  onOpen,
+  onEdit,
+  onDelete,
+}: {
+  item: CredentialSummary;
+  onOpen: (id: string) => void;
+  onEdit: (id: string) => void;
+  onDelete: (id: string) => void;
+}) {
+  const balance = balanceTexts(item);
+
+  return (
+    <div
+      className="row"
+      role="button"
+      tabIndex={0}
+      onClick={() => onOpen(item.id)}
+      onKeyDown={(event) => {
+        if (event.target !== event.currentTarget) return;
+        if (event.key === 'Enter' || event.key === ' ') {
+          event.preventDefault();
+          onOpen(item.id);
+        }
+      }}
+    >
+      <div className="modelCol">
+        <span className="modelName">
+          {item.providerName}
+          {item.status === 'error' && (
+            <span className="errorTag" title={item.lastError ?? '刷新失败'}>
+              刷新失败
+            </span>
+          )}
+        </span>
+        <span className="modelSub" title={item.name}>
+          {item.name}
+        </span>
+      </div>
+      <div className="skCol">
+        <KeyText credentialId={item.id} />
+      </div>
+      <div className="balCol">
+        <span className="balValue">{balance.main}</span>
+        <span className="balSub">{balance.sub}</span>
+      </div>
+      <div className="noteCol" title={item.note}>
+        {item.note || '—'}
+      </div>
+      <div className="rowActions">
+        <button
+          type="button"
+          className="iconBtn"
+          title="编辑"
+          aria-label={`编辑 ${item.name}`}
+          onClick={(event) => {
+            event.stopPropagation();
+            onEdit(item.id);
+          }}
+        >
+          <PencilIcon />
+        </button>
+        <button
+          type="button"
+          className="iconBtn danger"
+          title="删除"
+          aria-label={`删除 ${item.name}`}
+          onClick={(event) => {
+            event.stopPropagation();
+            onDelete(item.id);
+          }}
+        >
+          <TrashIcon />
+        </button>
+        <span className="chevIcon">
+          <ChevronRightIcon />
+        </span>
+      </div>
+    </div>
+  );
+}
+
+export function ListPage({
+  credentials,
+  overview,
+  settings,
+  refreshing,
+  onRefresh,
+  onAdd,
+  onOpen,
+  onEdit,
+  onDelete,
+  onSettings,
+}: ListPageProps) {
+  const [filter, setFilter] = useState<Filter>('all');
+  const [now, setNow] = useState(() => Date.now());
+
+  useEffect(() => {
+    const timer = window.setInterval(() => setNow(Date.now()), 10000);
+    return () => window.clearInterval(timer);
+  }, []);
+
+  const { moneyRows, quotaRows } = useMemo(() => {
+    const money = credentials
+      .filter((c) => c.kind === 'money')
+      .sort((a, b) => (b.money?.totalCents ?? -1) - (a.money?.totalCents ?? -1));
+    const quota = credentials
+      .filter((c) => c.kind === 'quota')
+      .sort((a, b) => (b.quota?.remaining ?? -1) - (a.quota?.remaining ?? -1));
+    return { moneyRows: money, quotaRows: quota };
+  }, [credentials]);
+
+  const lastCheckedAt = useMemo(() => {
+    let max: number | null = null;
+    for (const item of credentials) {
+      if (item.lastCheckedAt && (max === null || item.lastCheckedAt > max)) {
+        max = item.lastCheckedAt;
+      }
+    }
+    return max;
+  }, [credentials]);
+
+  const pollLabel = settings ? intervalLabel(settings.pollIntervalSec) : '每 1 分钟';
+  const visibleMoney = filter === 'quota' ? [] : moneyRows;
+  const visibleQuota = filter === 'money' ? [] : quotaRows;
+  const showTable = visibleMoney.length > 0 || visibleQuota.length > 0;
+
+  return (
+    <div className="page">
+      <header className="pageHead">
+        <div>
+          <h1 className="appTitle">我的密钥</h1>
+          <div className="caption">
+            {credentials.length > 0 ? `更新于 ${relativeTime(lastCheckedAt, now)} · ` : ''}
+            {pollLabel}自动更新
+          </div>
+        </div>
+        <div className="headActions">
+          <button className="btn" type="button" onClick={onRefresh} disabled={refreshing}>
+            {refreshing ? '刷新中…' : '刷新'}
+          </button>
+          <button className="btn primary" type="button" onClick={onAdd}>
+            ＋ 添加
+          </button>
+          <button
+            className="iconBtn wide"
+            type="button"
+            onClick={onSettings}
+            aria-label="设置"
+            title="设置"
+          >
+            <SettingsIcon />
+          </button>
+        </div>
+      </header>
+
+      <OverviewCards overview={overview} />
+
+      <div className="listCard">
+        {credentials.length === 0 ? (
+          <div className="emptyState">
+            <div className="emptyTitle">还没有保存任何 SK</div>
+            <div className="caption">
+              添加 DeepSeek API Key 后会每分钟自动更新余额；阿里百炼席位 Token 可手动维护额度。
+            </div>
+            <button className="btn primary" type="button" onClick={onAdd}>
+              ＋ 添加凭证
+            </button>
+          </div>
+        ) : (
+          <>
+            <div className="filters">
+              <div className="filterGroup">
+                <button
+                  type="button"
+                  className={`filterChip ${filter === 'all' ? 'active' : ''}`}
+                  onClick={() => setFilter('all')}
+                >
+                  全部
+                </button>
+                <button
+                  type="button"
+                  className={`filterChip ${filter === 'money' ? 'active' : ''}`}
+                  onClick={() => setFilter('money')}
+                >
+                  金额
+                </button>
+                <button
+                  type="button"
+                  className={`filterChip ${filter === 'quota' ? 'active' : ''}`}
+                  onClick={() => setFilter('quota')}
+                >
+                  Token
+                </button>
+              </div>
+              <span className="caption">按余额从高到低</span>
+            </div>
+
+            {showTable ? (
+              <>
+                <div className="tableHead">
+                  <span>模型</span>
+                  <span>SK</span>
+                  <span>余额</span>
+                  <span>备注</span>
+                  <span />
+                </div>
+                {visibleMoney.length > 0 && (
+                  <>
+                    <div className="groupLabel first">资金账户</div>
+                    {visibleMoney.map((item) => (
+                      <CredentialRow
+                        key={item.id}
+                        item={item}
+                        onOpen={onOpen}
+                        onEdit={onEdit}
+                        onDelete={onDelete}
+                      />
+                    ))}
+                  </>
+                )}
+                {visibleQuota.length > 0 && (
+                  <>
+                    <div className="groupLabel">Token 配额</div>
+                    {visibleQuota.map((item) => (
+                      <CredentialRow
+                        key={item.id}
+                        item={item}
+                        onOpen={onOpen}
+                        onEdit={onEdit}
+                        onDelete={onDelete}
+                      />
+                    ))}
+                  </>
+                )}
+              </>
+            ) : (
+              <div className="emptyRows">该分类下暂无凭证</div>
+            )}
+          </>
+        )}
+      </div>
+    </div>
+  );
+}

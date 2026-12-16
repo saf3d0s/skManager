@@ -1,0 +1,328 @@
+import { useCallback, useEffect, useState } from 'react';
+import type {
+  CredentialDetail,
+  MoneyBalance,
+  QuotaInfo,
+  Settings,
+  UsagePoint,
+} from '@shared/types';
+import { formatMoney, formatTokens, intervalLabel, relativeTime, usageText } from '../format';
+import { DailyChart } from './DailyChart';
+import { KeyText } from './KeyText';
+import { DeleteCredentialModal } from './DeleteCredentialModal';
+
+interface DetailPageProps {
+  credentialId: string;
+  dataVersion: number;
+  settings: Settings | null;
+  onBack: () => void;
+  onEdit: () => void;
+  onDeleted: () => void;
+}
+
+function MoneyPanel({ money }: { money?: MoneyBalance }) {
+  if (!money) {
+    return (
+      <div className="panel">
+        <div className="panelHead">
+          <span className="panelTitle">余额构成</span>
+        </div>
+        <div className="chartEmpty">暂无余额数据</div>
+      </div>
+    );
+  }
+
+  const total = money.totalCents;
+  const toppedPct = total > 0 ? Math.max(0, Math.min(100, (money.toppedUpCents / total) * 100)) : 0;
+  const grantedPct = total > 0 ? Math.max(0, Math.min(100, (money.grantedCents / total) * 100)) : 0;
+
+  return (
+    <div className="panel">
+      <div className="panelHead">
+        <span className="panelTitle">余额构成</span>
+        <span className="caption">{money.currency}</span>
+      </div>
+      <div className="totalBlock">
+        <span className="caption">总余额</span>
+        <span className="bigValue">{formatMoney(total, money.currency)}</span>
+      </div>
+      <div className="breakRows">
+        <div className="breakRow">
+          <span className="legendItem">
+            <i className="swatch sw1" />
+            充值余额
+          </span>
+          <span className="monoVal">{formatMoney(money.toppedUpCents, money.currency)}</span>
+        </div>
+        <div className="breakRow">
+          <span className="legendItem">
+            <i className="swatch sw2" />
+            赠送余额
+          </span>
+          <span className="monoVal">{formatMoney(money.grantedCents, money.currency)}</span>
+        </div>
+      </div>
+      <div className="splitBar" role="img" aria-label="余额构成">
+        <span className="segFill seg1" style={{ width: `${toppedPct}%` }} />
+        <span className="segFill seg2" style={{ width: `${grantedPct}%` }} />
+      </div>
+      <div className="hintLine">
+        总余额 = 充值余额 + 赠送余额；每日消耗按采样差分估算，赠送分项的变化会保留在采样记录中。
+      </div>
+    </div>
+  );
+}
+
+function QuotaPanel({ quota }: { quota?: QuotaInfo }) {
+  if (!quota) {
+    return (
+      <div className="panel">
+        <div className="panelHead">
+          <span className="panelTitle">席位额度</span>
+        </div>
+        <div className="chartEmpty">暂无额度数据</div>
+      </div>
+    );
+  }
+
+  const total = quota.total;
+  const remaining = quota.remaining;
+  const pct =
+    total !== null && total > 0 && remaining !== null
+      ? Math.max(0, Math.min(100, (remaining / total) * 100))
+      : 0;
+  const used =
+    quota.used ?? (total !== null && remaining !== null ? Math.max(0, total - remaining) : null);
+  const expiresAt = quota.expiresAt;
+  const expired = expiresAt ? new Date(`${expiresAt}T23:59:59`).getTime() < Date.now() : false;
+
+  return (
+    <div className="panel">
+      <div className="panelHead">
+        <span className="panelTitle">席位额度</span>
+        <span className="caption">手动维护</span>
+      </div>
+      <div className="totalBlock">
+        <span className="caption">当前剩余</span>
+        <span className="bigValue">
+          {formatTokens(remaining)}
+          <span className="bigSuffix"> / {formatTokens(total)} tokens</span>
+        </span>
+      </div>
+      <div className="quotaBar" role="img" aria-label={`剩余占比 ${Math.round(pct)}%`}>
+        <span className="quotaFill" style={{ width: `${pct}%` }} />
+      </div>
+      <div className="breakRows">
+        <div className="breakRow">
+          <span className="caption">剩余占比</span>
+          <span className="monoVal">{Math.round(pct)}%</span>
+        </div>
+        <div className="breakRow">
+          <span className="caption">已用</span>
+          <span className="monoVal">{formatTokens(used)} tokens</span>
+        </div>
+        <div className="breakRow">
+          <span className="caption">到期日</span>
+          <span className={`monoVal ${expired ? 'warningText' : ''}`}>
+            {expiresAt ? `${expiresAt}${expired ? '（已到期）' : ''}` : '未设置'}
+          </span>
+        </div>
+      </div>
+      <div className="hintLine">
+        在「编辑」中更新剩余额度，系统会按差额记录当日消耗；席位 Token 不计入总览余额。
+      </div>
+    </div>
+  );
+}
+
+export function DetailPage({
+  credentialId,
+  dataVersion,
+  settings,
+  onBack,
+  onEdit,
+  onDeleted,
+}: DetailPageProps) {
+  const [detail, setDetail] = useState<CredentialDetail | null>(null);
+  const [usage, setUsage] = useState<UsagePoint[]>([]);
+  const [range, setRange] = useState<7 | 30>(7);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
+  const [refreshing, setRefreshing] = useState(false);
+  const [confirmDelete, setConfirmDelete] = useState(false);
+  const [now, setNow] = useState(() => Date.now());
+
+  useEffect(() => {
+    const timer = window.setInterval(() => setNow(Date.now()), 10000);
+    return () => window.clearInterval(timer);
+  }, []);
+
+  const reload = useCallback(async () => {
+    try {
+      const [nextDetail, nextUsage] = await Promise.all([
+        window.sk.credentials.get(credentialId),
+        window.sk.usage.daily(credentialId, range),
+      ]);
+      setDetail(nextDetail);
+      setUsage(nextUsage);
+      setError(null);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : '加载失败');
+    }
+  }, [credentialId, range]);
+
+  useEffect(() => {
+    let cancelled = false;
+    void (async () => {
+      try {
+        const [nextDetail, nextUsage] = await Promise.all([
+          window.sk.credentials.get(credentialId),
+          window.sk.usage.daily(credentialId, range),
+        ]);
+        if (cancelled) return;
+        setDetail(nextDetail);
+        setUsage(nextUsage);
+        setError(null);
+      } catch (err) {
+        if (!cancelled) setError(err instanceof Error ? err.message : '加载失败');
+      } finally {
+        if (!cancelled) setLoading(false);
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [credentialId, range, dataVersion]);
+
+  const handleRefresh = async () => {
+    setRefreshing(true);
+    try {
+      await window.sk.refresh.one(credentialId);
+      await reload();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : '刷新失败');
+    } finally {
+      setRefreshing(false);
+    }
+  };
+
+  if (loading && !detail) {
+    return (
+      <div className="page">
+        <button type="button" className="backBtn" onClick={onBack}>
+          ← 返回列表
+        </button>
+        <div className="modalLoading">加载中…</div>
+      </div>
+    );
+  }
+
+  if (!detail) {
+    return (
+      <div className="page">
+        <button type="button" className="backBtn" onClick={onBack}>
+          ← 返回列表
+        </button>
+        <div className="notice error">{error ?? '凭证不存在或已被删除'}</div>
+      </div>
+    );
+  }
+
+  const currency = detail.money?.currency ?? 'CNY';
+  const lastPoint = usage.length > 0 ? usage[usage.length - 1] : null;
+  const todayText = lastPoint ? usageText(lastPoint.amount, detail.kind, currency) : '—';
+  const pollLabel = settings ? intervalLabel(settings.pollIntervalSec) : '每 1 分钟';
+
+  return (
+    <div className="page">
+      <button type="button" className="backBtn" onClick={onBack}>
+        ← 返回列表
+      </button>
+
+      <header className="pageHead">
+        <div>
+          <div className="detailTitleRow">
+            <h1 className="appTitle">{detail.providerName}</h1>
+            <span className="pill">{detail.kind === 'money' ? '余额型' : '席位 Token'}</span>
+            {detail.status === 'ok' && <span className="statusTag ok">正常</span>}
+            {detail.status === 'error' && <span className="statusTag error">刷新失败</span>}
+          </div>
+          <div className="caption">
+            {detail.name}
+            {detail.note ? ` · ${detail.note}` : ''} · 更新于 {relativeTime(detail.lastCheckedAt, now)}
+          </div>
+        </div>
+        <div className="headActions">
+          {detail.kind === 'money' && (
+            <button className="btn" type="button" onClick={() => void handleRefresh()} disabled={refreshing}>
+              {refreshing ? '刷新中…' : '刷新'}
+            </button>
+          )}
+          <button className="btn" type="button" onClick={onEdit}>
+            编辑
+          </button>
+          <button className="btn danger" type="button" onClick={() => setConfirmDelete(true)}>
+            删除
+          </button>
+        </div>
+      </header>
+
+      {detail.status === 'error' && detail.lastError && (
+        <div className="notice error">
+          刷新失败：{detail.lastError}。当前展示的是最近一次成功采样的数据。
+        </div>
+      )}
+
+      <div className="keyPanel">
+        <span className="fieldLabel">API Key</span>
+        <KeyText credentialId={detail.id} variant="box" showCopy />
+      </div>
+
+      <div className="detailGrid">
+        {detail.kind === 'money' ? <MoneyPanel money={detail.money} /> : <QuotaPanel quota={detail.quota} />}
+
+        <div className="panel">
+          <div className="panelHead">
+            <div className="panelTitleWrap">
+              <span className="panelTitle">每日消耗</span>
+              <span className="caption">今日 {todayText}</span>
+            </div>
+            <div className="seg">
+              <button
+                type="button"
+                className={`segItem ${range === 7 ? 'active' : ''}`}
+                onClick={() => setRange(7)}
+              >
+                7 天
+              </button>
+              <button
+                type="button"
+                className={`segItem ${range === 30 ? 'active' : ''}`}
+                onClick={() => setRange(30)}
+              >
+                30 天
+              </button>
+            </div>
+          </div>
+          <DailyChart points={usage} kind={detail.kind} currency={currency} rangeDays={range} />
+          <div className="panelFoot">
+            根据采样差分估算 · {pollLabel}自动采样 · 单位：
+            {detail.kind === 'money' ? currency : 'tokens'}
+          </div>
+        </div>
+      </div>
+
+      {confirmDelete && (
+        <DeleteCredentialModal
+          credentialId={detail.id}
+          credentialName={detail.name}
+          onClose={() => setConfirmDelete(false)}
+          onDeleted={() => {
+            setConfirmDelete(false);
+            onDeleted();
+          }}
+        />
+      )}
+    </div>
+  );
+}
