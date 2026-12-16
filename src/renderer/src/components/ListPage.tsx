@@ -147,7 +147,7 @@ function CredentialRow({
         </span>
       </div>
       <div className="skCol">
-        <KeyText credentialId={item.id} keyLast4={item.keyLast4} />
+        <KeyText credentialId={item.id} keyLast4={item.keyLast4} showCopy />
       </div>
       <div className="balCol">
         <span className="balValue">{balance.main}</span>
