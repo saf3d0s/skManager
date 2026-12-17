@@ -125,7 +125,7 @@ function resolveAmount(data: unknown, path: string, label: string): number {
   return amount;
 }
 
-function parseHttpUrl(raw: string, label: string): URL {
+export function parseHttpUrl(raw: string, label: string): URL {
   let url: URL;
   try {
     url = new URL(raw);

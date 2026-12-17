@@ -1,4 +1,22 @@
-export type ProviderId = 'deepseek' | 'custom';
+export type BuiltinProviderId =
+  | 'volcengine'
+  | 'minimax-cn'
+  | 'minimax-global'
+  | 'bigmodel'
+  | 'aliyun'
+  | 'xiaomi-mimo'
+  | 'siliconflow'
+  | 'zai'
+  | 'openrouter'
+  | 'kimi-cn'
+  | 'kimi-global'
+  | 'byteplus'
+  | 'tencent-cloud'
+  | 'gitee-ai'
+  | 'ppio'
+  | 'tokenpony';
+
+export type ProviderId = 'deepseek' | BuiltinProviderId | 'custom';
 export type AssetKind = 'money' | 'quota' | 'verify' | 'stored';
 export type CredentialStatus = 'ok' | 'error' | 'unknown';
 
@@ -9,6 +27,7 @@ export interface ProviderField {
   placeholder?: string;
   required?: boolean;
   wide?: boolean;
+  defaultValue?: string;
 }
 
 export interface ProviderMeta {

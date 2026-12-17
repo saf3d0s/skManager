@@ -6,12 +6,13 @@
 
 一个本地运行的 AI API Key 余额与用量管理桌面工具，基于 Electron + React + TypeScript 开发，支持 macOS 与 Windows。
 
-用于集中保存 DeepSeek 以及自定义接口凭证，自动刷新余额、汇总资金总览、估算每日消耗，并在本地安全存储 API Key。
+用于集中保存 DeepSeek、内置模型接口以及自定义接口凭证，自动刷新余额、汇总资金总览、估算每日消耗，并在本地安全存储 API Key。
 
 ## 功能特性
 
 - **多类型凭证管理**
   - **DeepSeek（余额型）**：自动读取总余额、充值余额、赠送余额，支持自定义接口地址（代理/中转）。
+  - **内置模型接口**：提供火山引擎、MiniMax CN / Global、Bigmodel、阿里云、Xiaomi MiMo、硅基流动、Z.ai、OpenRouter、Kimi CN / Global、BytePlus、腾讯云、模力方舟、PPIO、小马算力等常用接口，选择后自动填入 Base URL，通过模型列表接口校验并保存模型列表。
   - **自定义接口（三种保存方式）**：仅保管（只保存 Key）、校验有效性（模型列表校验或自定义 GET/POST 请求校验订阅类 Key）、查询余额（按 JSON 字段路径解析余额并计入总览）。
   - **仅保管 / 校验有效性**：仅保管不发任何请求；校验有效性按设定间隔请求校验接口并显示 `正常` / `401` 标识，模型列表校验还会保存返回的模型列表。两者均不计入总览。
 - **首页总览**：汇总所有资金账户余额，按币种分别统计，展示「充值 + 赠送」构成；仅保管/校验凭证不计入。
@@ -33,9 +34,9 @@
 | --- | --- |
 | ![仅保管凭证详情页](assets/screenshot-detail-stored.png) | ![添加自定义接口](assets/screenshot-add-custom.png) |
 
-| 设置自动刷新间隔（秒 / 分钟） |
-| --- |
-| ![设置自动刷新间隔](assets/screenshot-settings.png) |
+| 内置模型接口选择 | 设置自动刷新间隔（秒 / 分钟） |
+| --- | --- |
+| ![内置模型接口选择](assets/screenshot-providers.png) | ![设置自动刷新间隔](assets/screenshot-settings.png) |
 
 ## 快速开始
 
@@ -76,12 +77,41 @@ Windows 安装包可以在 Windows 环境本地执行 `npm run package` 构建�
 
 ### 添加凭证
 
-点击首页右上角「＋ 添加」，选择供应商并填写信息后点击「测试并保存」。
+点击首页右上角「＋ 添加」，在弹出的供应商列表中选择对应接口，填写信息后点击「测试并保存」。
 
 | 供应商 | 类型 | 必填字段 | 可选字段 | 说明 |
 | --- | --- | --- | --- | --- |
 | DeepSeek | 余额型 | 名称、API Key | 备注、接口地址 | 接口地址留空时请求官方 `https://api.deepseek.com/user/balance`；填写代理/中转地址时会自动拼接 `/user/balance` |
+| 内置模型接口 | 校验有效性 | 名称、API Key、接口地址（Base URL） | 备注 | 预置常用 OpenAI 兼容接口地址，默认通过模型列表校验 Key 并保存模型列表；Base URL 可修改 |
 | 自定义接口 | 余额型 / 仅保管 / 校验有效性 | 名称、API Key | 备注；按所选保存方式填写 Base URL、校验地址、请求方式、请求体或余额字段路径 | 新增「保存方式」选择：仅保管不请求接口；校验有效性支持「模型列表」（GET `{Base URL}/models`，需返回合法模型列表）和「自定义请求」（GET/POST）两种校验方式；查询余额以 GET 请求并按 JSON 字段路径解析余额 |
+
+### 内置模型接口
+
+添加凭证时内置了以下常用模型接口，选择后自动填入 Base URL 并切换到「校验有效性 → 模型列表」，只需填写名称、可选备注和 API Key 即可保存：
+
+| 供应商 | 默认 Base URL |
+| --- | --- |
+| DeepSeek | 使用官方余额接口（余额型），见上表 |
+| 火山引擎 | `https://ark.cn-beijing.volces.com/api/v3` |
+| MiniMax CN | `https://api.minimax.cn/v1` |
+| MiniMax Global | `https://api.minimax.io/v1` |
+| Bigmodel | `https://open.bigmodel.cn/api/paas/v4` |
+| 阿里云 | `https://dashscope.aliyuncs.com/compatible-mode/v1` |
+| Xiaomi MiMo | `https://api.xiaomimimo.com/v1` |
+| 硅基流动 | `https://api.siliconflow.cn/v1` |
+| Z.ai | `https://api.z.ai/api/paas/v4` |
+| OpenRouter | `https://openrouter.ai/api/v1` |
+| Kimi CN | `https://api.moonshot.cn/v1` |
+| Kimi Global | `https://api.moonshot.ai/v1` |
+| BytePlus | `https://ark.ap-southeast.bytepluses.com/api/v3` |
+| 腾讯云 | `https://tokenhub.tencentmaas.com/v1` |
+| 模力方舟 | `https://ai.gitee.com/v1` |
+| PPIO | `https://api.ppio.com/openai` |
+| 小马算力 | `https://api.tokenpony.cn/v1` |
+
+- **请求与校验**：与自定义接口的「模型列表」校验一致，请求 `GET {Base URL}/models` 并携带 `Authorization: Bearer <API Key>`，2xx 且返回合法非空模型列表才判定有效，同时保存模型列表；不计入总览，按设置间隔自动重新校验。
+- **公开模型列表的额外校验**：OpenRouter 与 PPIO 的 `/models` 为公开接口，内置校验会先分别请求 `/key`（OpenRouter）与 `/v3/user`（PPIO）确认 API Key 有效，再获取并保存模型列表。
+- **修改地址**：接口地址（Base URL）在表单中可编辑，方便使用代理、中转或不同地域节点；更复杂的请求方式可使用「自定义接口」。
 
 自定义接口支持三种保存方式（添加/编辑时通过「保存方式」切换）：
 
@@ -237,7 +267,7 @@ data.account.balance
 ┌──────────────────────────▼──────────────────────────────┐
 │ Main 主进程                                              │
 │  IPC 接口层 · 轮询调度 · Provider 适配器 · 本地存储       │
-│  DeepSeek / 自定义接口                                    │
+│  DeepSeek / 内置模型接口 / 自定义接口                     │
 └───────────┬──────────────────────────┬──────────────────┘
             │ safeStorage 加解密        │ SQLite（node:sqlite）
    系统密钥库（Keychain / DPAPI）      credentials / snapshots
@@ -284,6 +314,7 @@ skManager/
 │  │  └─ providers/
 │  │     ├─ index.ts              # Provider 注册表
 │  │     ├─ deepseek.ts           # DeepSeek 余额接口适配器
+│  │     ├─ builtin.ts            # 内置模型接口预设（Base URL / 模型列表校验）
 │  │     └─ custom.ts             # 自定义接口适配器（余额解析 / Key 有效性校验）
 │  ├─ preload/
 │  │  └─ index.ts                 # contextBridge 白名单 API
@@ -350,5 +381,7 @@ skManager/
 - 多币种余额按币种分别汇总展示，不做汇率换算。
 - 自定义接口统一使用 `Authorization: Bearer` 认证：查询余额为 `GET` + JSON 字段路径解析；校验有效性的「模型列表」预设请求 `GET {Base URL}/models` 并按 `data`/`models` 解析模型列表；「自定义请求」支持 `GET`/`POST` 并按 HTTP 状态判断。Anthropic/Gemini 等需要专用认证头的接口可使用自定义请求并按其协议自行填写地址。
 - 模型列表校验按 OpenAI 兼容的 Bearer 认证与 `data`/`models` 结构解析；接口大小上限 4 MB。
+- 内置模型接口默认使用上方表格中的地址，厂商可能调整域名或接口路径，如失效可在表单中修改 Base URL 或改用「自定义接口」。
+- 需要非 Bearer 鉴权的接口（如 AWS Bedrock 的 Signature V4）暂未内置。
 - 自动启动、托盘常驻、数据导出等功能暂未包含。
 - 当前 `electron-builder` 未配置代码签名与公证/Windows 代码签名，生成安装包仅用于本地验证/个人使用。

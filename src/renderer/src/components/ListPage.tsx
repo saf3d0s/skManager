@@ -301,7 +301,7 @@ export function ListPage({
           <div className="emptyState">
             <div className="emptyTitle">还没有保存任何 SK</div>
             <div className="caption">
-              添加 DeepSeek API Key 后会每分钟自动更新余额；自定义接口支持查询余额、校验 Key 有效性或仅保管。
+              添加 DeepSeek 或内置模型接口即可自动校验并保存模型列表；自定义接口支持查询余额、校验有效性或仅保管。
             </div>
             <button className="btn primary" type="button" onClick={onAdd}>
               ＋ 添加凭证

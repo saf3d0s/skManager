@@ -1,7 +1,7 @@
 import { useEffect, useState, type FormEvent } from 'react';
 import type { ProviderId, ProviderMeta, UpdateCredentialInput } from '@shared/types';
 import { Modal } from './Modal';
-import { EyeIcon, EyeOffIcon } from './Icons';
+import { ChevronRightIcon, EyeIcon, EyeOffIcon } from './Icons';
 
 interface CredentialModalProps {
   providers: ProviderMeta[];
@@ -54,6 +54,40 @@ const CUSTOM_MODE_HINTS: Record<CustomMode, string> = {
   balance:
     '以 GET 请求接口地址并按字段路径解析余额，计入首页总览；字段路径支持 data.total_balance、balance_infos[0].total_balance 这类写法。',
 };
+
+const PROVIDER_BADGES: Record<string, { label: string; bg: string; fg: string }> = {
+  deepseek: { label: 'DS', bg: '#E8F0FF', fg: '#2F6BFF' },
+  volcengine: { label: '火', bg: '#E8F3FF', fg: '#1E6FFF' },
+  'minimax-cn': { label: 'M', bg: '#FFF0EE', fg: '#FF5A4E' },
+  'minimax-global': { label: 'M', bg: '#FFF0EE', fg: '#FF5A4E' },
+  bigmodel: { label: 'Z', bg: '#EFEFF2', fg: '#18181B' },
+  aliyun: { label: '阿', bg: '#FFF1E6', fg: '#FF6A00' },
+  'xiaomi-mimo': { label: 'M', bg: '#F1F1F1', fg: '#333333' },
+  siliconflow: { label: 'S', bg: '#F1EBFF', fg: '#6C3BFF' },
+  zai: { label: 'Z', bg: '#EFEFF2', fg: '#18181B' },
+  openrouter: { label: 'O', bg: '#EFE9FF', fg: '#6C3BFF' },
+  'kimi-cn': { label: 'K', bg: '#EFEFF2', fg: '#18181B' },
+  'kimi-global': { label: 'K', bg: '#EFEFF2', fg: '#18181B' },
+  byteplus: { label: 'B', bg: '#E8F4FF', fg: '#1668DC' },
+  'tencent-cloud': { label: 'T', bg: '#E6F7FF', fg: '#0099FF' },
+  'gitee-ai': { label: '模', bg: '#E8F7FF', fg: '#0A84FF' },
+  ppio: { label: 'P', bg: '#E9F1FF', fg: '#2E5BFF' },
+  tokenpony: { label: '马', bg: '#E8F0FF', fg: '#2F54EB' },
+  custom: { label: '自', bg: '#F0F0F3', fg: '#52525B' },
+};
+
+function ProviderBadge({ id, name }: { id: string; name: string }) {
+  const badge = PROVIDER_BADGES[id] ?? {
+    label: Array.from(name)[0] ?? '?',
+    bg: 'var(--surface-muted)',
+    fg: 'var(--text-muted)',
+  };
+  return (
+    <span className="provBadge" style={{ background: badge.bg, color: badge.fg }} aria-hidden="true">
+      {badge.label}
+    </span>
+  );
+}
 
 function inferCustomMode(fields: Record<string, string>): CustomMode {
   const checkMode = (fields.checkMode ?? '').trim();
@@ -151,6 +185,7 @@ export function CredentialModal({
   onSaved,
 }: CredentialModalProps) {
   const [providerId, setProviderId] = useState<ProviderId>('deepseek');
+  const [providerPicked, setProviderPicked] = useState(mode === 'edit');
   const [name, setName] = useState('');
   const [note, setNote] = useState('');
   const [apiKey, setApiKey] = useState('');
@@ -271,6 +306,19 @@ export function CredentialModal({
     }
   };
 
+  const pickProvider = (provider: ProviderMeta) => {
+    setProviderId(provider.id);
+    const nextFields: Record<string, string> = {};
+    for (const field of provider.fields) {
+      if (field.defaultValue) nextFields[field.name] = field.defaultValue;
+    }
+    setFields(nextFields);
+    setCustomMode('stored');
+    setCheckMode('models');
+    setError(null);
+    setProviderPicked(true);
+  };
+
   const handleCustomModeChange = (next: CustomMode) => {
     setCustomMode(next);
     if (next === 'validate') setCheckMode('models');
@@ -322,31 +370,51 @@ export function CredentialModal({
     >
       {loadingDetail ? (
         <div className="modalLoading">加载中…</div>
+      ) : !providerPicked && mode === 'add' ? (
+        <div className="provPicker">
+          <div className="provPickerHead">
+            <span className="fieldLabel">选择供应商</span>
+            <span className="caption">选择内置模型接口并填写 API Key，即可校验有效性并保存模型列表</span>
+          </div>
+          <div className="provGrid" role="list" aria-label="选择供应商">
+            {providers.map((provider) => (
+              <button
+                key={provider.id}
+                type="button"
+                className="provCard"
+                disabled={submitting}
+                onClick={() => pickProvider(provider)}
+              >
+                <ProviderBadge id={provider.id} name={provider.displayName} />
+                <span className="provCardName">{provider.displayName}</span>
+                <span className="provCardChev">
+                  <ChevronRightIcon size={15} />
+                </span>
+              </button>
+            ))}
+          </div>
+        </div>
       ) : !meta ? (
         <div className="modalLoading">供应商配置加载中…</div>
       ) : (
         <form className="form" onSubmit={(event) => void handleSubmit(event)}>
           {mode === 'add' && (
-            <div className="provTabs" role="tablist" aria-label="选择供应商">
-              {providers.map((provider) => (
-                <button
-                  key={provider.id}
-                  type="button"
-                  role="tab"
-                  aria-selected={providerId === provider.id}
-                  className={`provTab ${providerId === provider.id ? 'active' : ''}`}
-                  disabled={submitting}
-                  onClick={() => {
-                    setProviderId(provider.id);
-                    setFields({});
-                    setCustomMode('stored');
-                    setCheckMode('models');
-                    setError(null);
-                  }}
-                >
-                  {provider.displayName}
-                </button>
-              ))}
+            <div className="pickedProvider">
+              <span className="pickedProviderMain">
+                <ProviderBadge id={meta.id} name={meta.displayName} />
+                <span className="pickedProviderName">{meta.displayName}</span>
+              </span>
+              <button
+                type="button"
+                className="linkBtn"
+                disabled={submitting}
+                onClick={() => {
+                  setProviderPicked(false);
+                  setError(null);
+                }}
+              >
+                更换供应商
+              </button>
             </div>
           )}
 
