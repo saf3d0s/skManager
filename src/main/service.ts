@@ -116,6 +116,7 @@ function customModeOf(fields: Record<string, string>): CustomMode {
   if (
     (fields.checkUrl ?? '').trim() ||
     (fields.checkBaseUrl ?? '').trim() ||
+    (fields.checkModel ?? '').trim() ||
     checkMode === 'models' ||
     checkMode === 'request'
   ) {
@@ -165,6 +166,7 @@ function validateCustomFields(providerId: string, fields: Record<string, string>
   const grantedPath = (fields.grantedPath ?? '').trim();
   const checkMode = (fields.checkMode ?? '').trim().toLowerCase();
   const checkBaseUrl = (fields.checkBaseUrl ?? '').trim();
+  const checkModel = (fields.checkModel ?? '').trim();
   const checkUrl = (fields.checkUrl ?? '').trim();
   const checkMethod = (fields.checkMethod ?? '').trim().toUpperCase();
   const checkBody = (fields.checkBody ?? '').trim();
@@ -176,6 +178,7 @@ function validateCustomFields(providerId: string, fields: Record<string, string>
     checkMode === 'models' ||
     checkMode === 'request' ||
     Boolean(checkBaseUrl) ||
+    Boolean(checkModel) ||
     Boolean(checkUrl);
 
   if (!isValidate) {
@@ -204,7 +207,7 @@ function validateCustomFields(providerId: string, fields: Record<string, string>
     return parseHttpUrlOrError(checkBaseUrl, '接口地址');
   }
 
-  if (checkBaseUrl) {
+  if (checkBaseUrl || checkModel) {
     return '「模型列表」与「自定义请求」不能同时配置，请只保留一种校验方式';
   }
   if (!checkUrl) {

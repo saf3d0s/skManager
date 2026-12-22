@@ -61,6 +61,14 @@ export const customMeta: ProviderMeta = {
       wide: true,
     },
     {
+      name: 'checkModel',
+      label: '推理校验模型（可选）',
+      type: 'text',
+      placeholder: '填写后额外发送 max_tokens:1 请求，如 deepseek-v4.1-flash-1214',
+      required: false,
+      wide: true,
+    },
+    {
       name: 'checkUrl',
       label: '校验接口地址',
       type: 'text',
@@ -189,6 +197,117 @@ function readModelIds(data: unknown): string[] {
   return ids;
 }
 
+const MAX_INFERENCE_RESPONSE_CHARS = 2 * 1024 * 1024;
+const MAX_ERROR_MESSAGE_CHARS = 300;
+
+function extractInferenceError(status: number, text: string): string {
+  const trimmed = text.trim();
+  let code = '';
+  let message = '';
+  try {
+    const parsed = JSON.parse(trimmed) as unknown;
+    if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
+      const obj = parsed as Record<string, unknown>;
+      const errRaw = obj.error;
+      if (errRaw && typeof errRaw === 'object' && !Array.isArray(errRaw)) {
+        const err = errRaw as Record<string, unknown>;
+        if (typeof err.code === 'string' || typeof err.code === 'number') code = String(err.code);
+        if (!code && (typeof err.type === 'string' || typeof err.type === 'number')) {
+          code = String(err.type);
+        }
+        if (typeof err.message === 'string') message = err.message;
+      } else if (typeof errRaw === 'string') {
+        message = errRaw;
+      }
+      if (!message && typeof obj.message === 'string') message = obj.message;
+      if (!code && (typeof obj.code === 'string' || typeof obj.code === 'number')) {
+        code = String(obj.code);
+      }
+    }
+  } catch {
+    message = trimmed;
+  }
+  if (!message) message = trimmed || '接口返回异常';
+  const compact = message.replace(/\s+/g, ' ').trim();
+  const clipped =
+    compact.length > MAX_ERROR_MESSAGE_CHARS
+      ? `${compact.slice(0, MAX_ERROR_MESSAGE_CHARS)}…`
+      : compact;
+  const tag = code ? `${status}，${code}` : String(status);
+  return `推理校验失败（${tag}）：${clipped}`;
+}
+
+export async function verifyInference(
+  apiKey: string,
+  baseUrl: string,
+  modelId: string,
+): Promise<void> {
+  const key = apiKey.trim();
+  const model = modelId.trim();
+  if (!key) throw new Error('请填写 API Key');
+  if (!model) throw new Error('请填写推理校验模型');
+  const rawBase = baseUrl.trim();
+  if (!rawBase) throw new Error('请填写接口地址');
+  const base = rawBase.replace(/\/+$/, '');
+  const endpoint = base.endsWith('/chat/completions') ? base : `${base}/chat/completions`;
+  parseHttpUrl(endpoint, '接口地址');
+
+  let res: Response;
+  try {
+    res = await fetch(endpoint, {
+      method: 'POST',
+      headers: {
+        Authorization: `Bearer ${key}`,
+        Accept: 'application/json',
+        'Content-Type': 'application/json',
+      },
+      body: JSON.stringify({
+        model,
+        messages: [{ role: 'user', content: 'ping' }],
+        max_tokens: 1,
+        stream: false,
+      }),
+      signal: AbortSignal.timeout(20000),
+    });
+  } catch (err) {
+    const name = err instanceof Error ? err.name : '';
+    if (name === 'TimeoutError' || name === 'AbortError') {
+      throw new Error('连接推理校验接口超时，请检查地址、模型和网络后重试');
+    }
+    throw new Error('无法连接推理校验接口，请检查地址和网络后重试');
+  }
+
+  if (res.status === 401 || res.status === 403) {
+    await res.body?.cancel().catch(() => {});
+    throw new Error('API Key 无效或已失效（401）');
+  }
+  if (res.status === 429) {
+    await res.body?.cancel().catch(() => {});
+    throw new Error('请求过于频繁，已触发限流（429），稍后自动重试');
+  }
+  if (!res.ok) {
+    const text = await res.text().catch(() => '');
+    throw new Error(extractInferenceError(res.status, text));
+  }
+
+  const text = await res.text();
+  if (text.length > MAX_INFERENCE_RESPONSE_CHARS) {
+    throw new Error('推理校验接口返回内容过大，已中止解析');
+  }
+  let data: unknown;
+  try {
+    data = JSON.parse(text);
+  } catch {
+    throw new Error('推理校验接口返回的内容不是有效 JSON');
+  }
+  if (data && typeof data === 'object' && !Array.isArray(data)) {
+    const errRaw = (data as Record<string, unknown>).error;
+    if (errRaw !== undefined && errRaw !== null && errRaw !== false) {
+      throw new Error(extractInferenceError(200, text));
+    }
+  }
+}
+
 export async function verifyModelList(
   apiKey: string,
   fields: Record<string, string>,
@@ -247,7 +366,15 @@ export async function verifyModelList(
   } catch {
     throw new Error('模型列表接口返回的内容不是有效 JSON');
   }
-  return { models: readModelIds(data) };
+  const models = readModelIds(data);
+  const checkModel = (fields.checkModel ?? '').trim();
+  if (checkModel) {
+    const inferenceBase = base.endsWith('/models')
+      ? base.slice(0, -'/models'.length)
+      : base;
+    await verifyInference(key, inferenceBase, checkModel);
+  }
+  return { models };
 }
 
 export async function verifyCustomKey(
