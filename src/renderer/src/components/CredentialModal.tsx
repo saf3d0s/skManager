@@ -522,7 +522,19 @@ export function CredentialModal({
                     {field.label}
                     {field.required ? ' *' : ''}
                   </span>
-                  {field.name === 'checkMethod' ? (
+                  {providerId === 'deepseek' && field.name === 'authMode' ? (
+                    <select
+                      className="input"
+                      value={fields.authMode || 'bearer'}
+                      disabled={submitting}
+                      onChange={(event) =>
+                        setFields((prev) => ({ ...prev, authMode: event.target.value }))
+                      }
+                    >
+                      <option value="bearer">API Key（Authorization: Bearer）</option>
+                      <option value="dsh-token">Auth Token（x-dsh-auth-token）</option>
+                    </select>
+                  ) : field.name === 'checkMethod' ? (
                     <select
                       className="input mono"
                       value={fields.checkMethod || 'GET'}

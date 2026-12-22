@@ -6,9 +6,17 @@ export const deepseekMeta: ProviderMeta = {
   displayName: 'DeepSeek',
   kind: 'money',
   autoRefresh: true,
-  apiKeyLabel: 'API Key',
-  hint: '保存后自动读取总余额、充值余额、赠送余额，之后按设置间隔采样并估算每日消耗。接口地址留空时使用官方 https://api.deepseek.com。',
+  apiKeyLabel: 'API Key / Auth Token',
+  hint: '根据认证方式填写 API Key 或 x-dsh-auth-token。通过 /user/balance 读取余额，之后按设置间隔采样。接口地址留空时使用官方 https://api.deepseek.com；Token 是否支持余额接口以服务端响应为准。',
   fields: [
+    {
+      name: 'authMode',
+      label: '认证方式',
+      type: 'text',
+      defaultValue: 'bearer',
+      required: false,
+      wide: true,
+    },
     {
       name: 'baseUrl',
       label: '接口地址（可选）',
@@ -62,15 +70,22 @@ export async function fetchDeepSeekBalance(
   const key = apiKey.trim();
   if (!key) throw new Error('请填写 API Key');
   const endpoint = buildBalanceUrl(fields);
+  const authMode = fields.authMode || 'bearer';
+  if (authMode !== 'bearer' && authMode !== 'dsh-token') {
+    throw new Error('不支持的 DeepSeek 认证方式');
+  }
+  const headers: Record<string, string> = {
+    Accept: 'application/json',
+    ...(authMode === 'dsh-token'
+      ? { 'x-dsh-auth-token': key }
+      : { Authorization: `Bearer ${key}` }),
+  };
 
   let res: Response;
   try {
     res = await fetchWithProxy(endpoint, {
       method: 'GET',
-      headers: {
-        Authorization: `Bearer ${key}`,
-        Accept: 'application/json',
-      },
+      headers,
       signal: AbortSignal.timeout(10000),
     });
   } catch (err) {
