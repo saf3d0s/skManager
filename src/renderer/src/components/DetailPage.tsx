@@ -177,7 +177,7 @@ function VerifyPanel({
     ? normalizedBase.slice(0, -'/models'.length)
     : normalizedBase;
   const inferenceEndpoint =
-    isModels && checkModel && inferenceBase
+    isModels && inferenceBase
       ? inferenceBase.endsWith('/chat/completions')
         ? inferenceBase
         : `${inferenceBase}/chat/completions`
@@ -195,7 +195,7 @@ function VerifyPanel({
           {isModels ? `GET ${modelsEndpoint || '—'}` : `${method} ${url || '—'}`}
         </code>
       </div>
-      {isModels && checkModel && (
+      {isModels && (
         <>
           <div className="verifyMeta">
             <span className="fieldLabel">推理校验接口</span>
@@ -203,7 +203,11 @@ function VerifyPanel({
           </div>
           <div className="verifyMeta">
             <span className="fieldLabel">推理校验模型</span>
-            <code className="verifyUrl">{checkModel}</code>
+            {checkModel ? (
+              <code className="verifyUrl">{checkModel}</code>
+            ) : (
+              <span className="caption">留空，自动选择模型列表中的模型</span>
+            )}
           </div>
         </>
       )}
@@ -233,11 +237,7 @@ function VerifyPanel({
       )}
       <div className="hintLine">
         {isModels
-          ? `以 GET 请求模型列表接口（2xx 且包含合法模型列表判定有效），同时保存返回的模型列表；每次自动刷新会重新校验，不查询余额，也不计入首页资金总览。${
-              checkModel
-                ? ' 已配置推理校验：额外以 POST 发送 max_tokens:1 的最小请求，每次刷新会消耗极少量 token，用于发现欠费、余额不足或模型权限不足。'
-                : ''
-            }`
+          ? '以 GET 请求模型列表接口（2xx 且包含合法模型列表判定有效），同时保存返回的模型列表；随后自动选择模型列表中的模型以 POST 发送 max_tokens:1 的最小请求（指定推理校验模型时优先使用指定模型），每次刷新会消耗极少量 token，用于发现欠费、余额不足或模型权限不足。不查询余额，也不计入首页资金总览。'
           : '通过校验接口返回的 HTTP 状态判断 Key 是否有效（2xx 有效，401/403 失效）；每次自动刷新会重新校验，不查询余额，也不计入首页资金总览。'}
       </div>
     </div>

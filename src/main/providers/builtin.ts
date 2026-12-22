@@ -102,7 +102,7 @@ const DEFAULT_HINT =
   '以 GET 请求 {接口地址}/models 并携带 Bearer <API Key>：2xx 且返回合法模型列表（data 或 models）即判定有效，同时保存模型列表；不计入总览。接口地址可修改（如使用代理或不同地域节点）。';
 
 const INFERENCE_HINT_SUFFIX =
-  ' 填写「推理校验模型（可选）」后，还会以 POST {接口地址}/chat/completions 发送 max_tokens:1 的最小请求，用于发现账户欠费、余额不足、模型权限不足等问题；每次自动刷新都会重复调用并消耗极少量 token。';
+  ' 模型列表校验通过后，还会自动选择列表中的模型，以 POST {接口地址}/chat/completions 发送 max_tokens:1 的最小请求，用于发现账户欠费、余额不足、模型权限不足等问题；可在「推理校验模型」指定模型（留空自动选择）。每次自动刷新都会重复调用并消耗极少量 token。';
 
 export function builtinMetaOf(preset: BuiltinPreset): ProviderMeta {
   return {
@@ -126,7 +126,7 @@ export function builtinMetaOf(preset: BuiltinPreset): ProviderMeta {
         name: 'checkModel',
         label: '推理校验模型（可选）',
         type: 'text',
-        placeholder: '填写后额外发送 max_tokens:1 请求，如 deepseek-v4.1-flash-1214',
+        placeholder: '留空自动选择模型列表中的模型；填写后优先使用该模型',
         required: false,
         wide: true,
       },

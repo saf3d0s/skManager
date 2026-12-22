@@ -28,7 +28,7 @@ const CHECK_MODE_TABS: Array<{ id: CheckMode; label: string }> = [
 
 const CHECK_MODE_HINTS: Record<CheckMode, string> = {
   models:
-    '以 GET 请求 {接口地址}/models 并携带 Bearer <API Key>：2xx 且返回合法模型列表（data 或 models）即判定有效，同时保存模型列表；不计入总览。填写「推理校验模型（可选）」后，还会以 POST {接口地址}/chat/completions 发送 max_tokens:1 的最小请求，用于发现欠费、余额不足或模型权限不足；每次自动刷新都会重复调用并消耗极少量 token。',
+    '以 GET 请求 {接口地址}/models 并携带 Bearer <API Key>：2xx 且返回合法模型列表（data 或 models）即判定有效，同时保存模型列表；不计入总览。校验通过后还会自动选择列表中的模型，以 POST {接口地址}/chat/completions 发送 max_tokens:1 的最小请求，用于发现欠费、余额不足或模型权限不足；可在「推理校验模型」指定模型（留空自动选择）。每次自动刷新都会重复调用并消耗极少量 token。',
   request:
     '携带 Bearer <API Key> 请求校验接口：2xx 判定有效，401/403 判定失效；适合没有模型列表接口的订阅类 Key。每次自动刷新会重新校验，不计入总览。',
 };

@@ -64,7 +64,7 @@ export const customMeta: ProviderMeta = {
       name: 'checkModel',
       label: '推理校验模型（可选）',
       type: 'text',
-      placeholder: '填写后额外发送 max_tokens:1 请求，如 deepseek-v4.1-flash-1214',
+      placeholder: '留空自动选择模型列表中的模型；填写后优先使用该模型',
       required: false,
       wide: true,
     },
@@ -199,8 +199,14 @@ function readModelIds(data: unknown): string[] {
 
 const MAX_INFERENCE_RESPONSE_CHARS = 2 * 1024 * 1024;
 const MAX_ERROR_MESSAGE_CHARS = 300;
+const NON_CHAT_MODEL_RE =
+  /(embed|rerank|whisper|tts|speech|audio|image|video|moderation|guard|realtime|transcribe|translation|ocr|bge-|clip)/i;
 
-function extractInferenceError(status: number, text: string): string {
+function pickInferenceModel(models: string[]): string | null {
+  return models.find((id) => !NON_CHAT_MODEL_RE.test(id)) ?? null;
+}
+
+function extractInferenceError(status: number, text: string, model: string): string {
   const trimmed = text.trim();
   let code = '';
   let message = '';
@@ -233,7 +239,7 @@ function extractInferenceError(status: number, text: string): string {
     compact.length > MAX_ERROR_MESSAGE_CHARS
       ? `${compact.slice(0, MAX_ERROR_MESSAGE_CHARS)}…`
       : compact;
-  const tag = code ? `${status}，${code}` : String(status);
+  const tag = code ? `${model}，${status}，${code}` : `${model}，${status}`;
   return `推理校验失败（${tag}）：${clipped}`;
 }
 
@@ -272,9 +278,9 @@ export async function verifyInference(
   } catch (err) {
     const name = err instanceof Error ? err.name : '';
     if (name === 'TimeoutError' || name === 'AbortError') {
-      throw new Error('连接推理校验接口超时，请检查地址、模型和网络后重试');
+      throw new Error(`连接推理校验接口超时（模型 ${model}），请检查地址、模型和网络后重试`);
     }
-    throw new Error('无法连接推理校验接口，请检查地址和网络后重试');
+    throw new Error(`无法连接推理校验接口（模型 ${model}），请检查地址和网络后重试`);
   }
 
   if (res.status === 401 || res.status === 403) {
@@ -287,7 +293,7 @@ export async function verifyInference(
   }
   if (!res.ok) {
     const text = await res.text().catch(() => '');
-    throw new Error(extractInferenceError(res.status, text));
+    throw new Error(extractInferenceError(res.status, text, model));
   }
 
   const text = await res.text();
@@ -298,12 +304,12 @@ export async function verifyInference(
   try {
     data = JSON.parse(text);
   } catch {
-    throw new Error('推理校验接口返回的内容不是有效 JSON');
+    throw new Error(`推理校验接口返回的内容不是有效 JSON（模型 ${model}）`);
   }
   if (data && typeof data === 'object' && !Array.isArray(data)) {
     const errRaw = (data as Record<string, unknown>).error;
     if (errRaw !== undefined && errRaw !== null && errRaw !== false) {
-      throw new Error(extractInferenceError(200, text));
+      throw new Error(extractInferenceError(200, text, model));
     }
   }
 }
@@ -367,12 +373,13 @@ export async function verifyModelList(
     throw new Error('模型列表接口返回的内容不是有效 JSON');
   }
   const models = readModelIds(data);
-  const checkModel = (fields.checkModel ?? '').trim();
-  if (checkModel) {
+  const configuredModel = (fields.checkModel ?? '').trim();
+  const inferenceModel = configuredModel || pickInferenceModel(models);
+  if (inferenceModel) {
     const inferenceBase = base.endsWith('/models')
       ? base.slice(0, -'/models'.length)
       : base;
-    await verifyInference(key, inferenceBase, checkModel);
+    await verifyInference(key, inferenceBase, inferenceModel);
   }
   return { models };
 }

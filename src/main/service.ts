@@ -234,7 +234,39 @@ function validateCustomFields(providerId: string, fields: Record<string, string>
   return null;
 }
 
+const pendingAddKeys = new Set<string>();
+
 export async function addCredential(input: AddCredentialInput): Promise<ActionResult> {
+  const apiKey = input.apiKey.trim();
+  if (!apiKey) return { ok: false, error: '请填写 API Key' };
+  const keyFormatError = validateApiKeyFormat(apiKey);
+  if (keyFormatError) return { ok: false, error: keyFormatError };
+  if (pendingAddKeys.has(apiKey)) {
+    return { ok: false, error: '此 API Key 正在添加中，请勿重复添加' };
+  }
+
+  pendingAddKeys.add(apiKey);
+  try {
+    for (const row of db.listCredentialRows()) {
+      if (row.key_last4 && row.key_last4 !== last4Of(apiKey)) continue;
+      let savedKey: string;
+      try {
+        savedKey = await decryptSecret(row.secret_ciphertext);
+      } catch {
+        return { ok: false, error: '无法读取已保存的密钥，暂时无法检查重复，请稍后重试' };
+      }
+      if (savedKey.trim() === apiKey) {
+        const label = row.name.trim() || getProvider(row.provider_id)?.meta.displayName || '已有凭证';
+        return { ok: false, error: `此 API Key 已存在（${label}），请勿重复添加` };
+      }
+    }
+    return await saveNewCredential(input);
+  } finally {
+    pendingAddKeys.delete(apiKey);
+  }
+}
+
+async function saveNewCredential(input: AddCredentialInput): Promise<ActionResult> {
   const provider = getProvider(input.providerId);
   if (!provider) return { ok: false, error: '不支持的供应商' };
 
