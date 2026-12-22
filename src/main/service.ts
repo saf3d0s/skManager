@@ -239,7 +239,7 @@ export async function addCredential(input: AddCredentialInput): Promise<ActionRe
   if (!provider) return { ok: false, error: '不支持的供应商' };
 
   const name = input.name.trim();
-  if (!name) return { ok: false, error: '请填写名称' };
+  if (!name && input.providerId !== 'custom') return { ok: false, error: '请填写名称' };
 
   const apiKey = input.apiKey.trim();
   if (!apiKey) return { ok: false, error: '请填写 API Key' };
@@ -307,7 +307,7 @@ export async function updateCredential(
   const meta = provider.meta;
 
   const name = input.name !== undefined ? input.name.trim() : row.name;
-  if (!name) return { ok: false, error: '请填写名称' };
+  if (!name && row.provider_id !== 'custom') return { ok: false, error: '请填写名称' };
   const note = input.note !== undefined ? input.note.trim() : row.note;
 
   const oldFields = parseJsonFields(row.fields_json);

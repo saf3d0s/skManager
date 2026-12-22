@@ -240,7 +240,7 @@ export function CredentialModal({
     setError(null);
 
     const trimmedName = name.trim();
-    if (!trimmedName) {
+    if (!trimmedName && meta.id !== 'custom') {
       setError('请填写名称');
       return;
     }
@@ -420,13 +420,19 @@ export function CredentialModal({
           )}
 
           <div className="field">
-            <span className="fieldLabel">名称</span>
+            <span className="fieldLabel">
+              {meta.id === 'custom' ? '名称（可选）' : '名称'}
+            </span>
             <input
               className="input"
               type="text"
               value={name}
               onChange={(event) => setName(event.target.value)}
-              placeholder="例如：主账号"
+              placeholder={
+                meta.id === 'custom'
+                  ? '未填写时显示「自定义接口」'
+                  : '例如：主账号'
+              }
               autoFocus
             />
           </div>

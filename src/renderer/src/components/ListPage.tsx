@@ -125,6 +125,10 @@ function CredentialRow({
   onDelete: (id: string) => void;
 }) {
   const balance = balanceTexts(item);
+  const isCustom = item.providerId === 'custom';
+  const customName = item.name.trim();
+  const title = isCustom ? customName || item.providerName : item.providerName;
+  const sub = isCustom ? (customName ? item.providerName : '') : item.name;
   const invalidKey =
     item.status === 'error' && /401|403|无效|失效/.test(item.lastError ?? '');
   const statusBadge =
@@ -150,16 +154,18 @@ function CredentialRow({
     >
       <div className="modelCol">
         <span className="modelName">
-          {item.providerName}
+          {title}
           {item.status === 'error' && (
             <span className="errorTag" title={item.lastError ?? '刷新失败'}>
               刷新失败
             </span>
           )}
         </span>
-        <span className="modelSub" title={item.name}>
-          {item.name}
-        </span>
+        {sub && (
+          <span className="modelSub" title={sub}>
+            {sub}
+          </span>
+        )}
       </div>
       <div className="skCol">
         {statusBadge && (
@@ -181,7 +187,7 @@ function CredentialRow({
           type="button"
           className="iconBtn"
           title="编辑"
-          aria-label={`编辑 ${item.name}`}
+          aria-label={`编辑 ${item.name || title}`}
           onClick={(event) => {
             event.stopPropagation();
             onEdit(item.id);
@@ -193,7 +199,7 @@ function CredentialRow({
           type="button"
           className="iconBtn danger"
           title="删除"
-          aria-label={`删除 ${item.name}`}
+          aria-label={`删除 ${item.name || title}`}
           onClick={(event) => {
             event.stopPropagation();
             onDelete(item.id);

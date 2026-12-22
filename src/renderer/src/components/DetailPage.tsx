@@ -343,6 +343,19 @@ export function DetailPage({
   const pollLabel = settings ? intervalLabel(settings.pollIntervalSec) : '每 1 分钟';
   const invalidKey =
     detail.status === 'error' && /401|403|无效|失效/.test(detail.lastError ?? '');
+  const isCustom = detail.providerId === 'custom';
+  const customName = detail.name.trim();
+  const displayTitle = isCustom ? customName || detail.providerName : detail.providerName;
+  const captionPrefix = isCustom
+    ? [customName ? detail.providerName : '', detail.note].filter(Boolean).join(' · ')
+    : [detail.name, detail.note].filter(Boolean).join(' · ');
+  const captionSuffix =
+    detail.kind === 'stored'
+      ? '仅保管，不查询余额'
+      : detail.kind === 'verify'
+        ? `有效性校验，不计入总览 · 校验于 ${relativeTime(detail.lastCheckedAt, now)}`
+        : `更新于 ${relativeTime(detail.lastCheckedAt, now)}`;
+  const caption = [captionPrefix, captionSuffix].filter(Boolean).join(' · ');
 
   return (
     <div className="page">
@@ -353,7 +366,7 @@ export function DetailPage({
       <header className="pageHead">
         <div>
           <div className="detailTitleRow">
-            <h1 className="appTitle">{detail.providerName}</h1>
+            <h1 className="appTitle">{displayTitle}</h1>
             <span className="pill">
               {detail.kind === 'money'
                 ? '余额型'
@@ -368,15 +381,7 @@ export function DetailPage({
               <span className="statusTag error">{invalidKey ? '401' : '刷新失败'}</span>
             )}
           </div>
-          <div className="caption">
-            {detail.name}
-            {detail.note ? ` · ${detail.note}` : ''}
-            {detail.kind === 'stored'
-              ? ' · 仅保管，不查询余额'
-              : detail.kind === 'verify'
-                ? ` · 有效性校验，不计入总览 · 校验于 ${relativeTime(detail.lastCheckedAt, now)}`
-                : ` · 更新于 ${relativeTime(detail.lastCheckedAt, now)}`}
-          </div>
+          <div className="caption">{caption}</div>
         </div>
         <div className="headActions">
           {(detail.kind === 'money' || detail.kind === 'verify') && (
@@ -449,7 +454,7 @@ export function DetailPage({
       {confirmDelete && (
         <DeleteCredentialModal
           credentialId={detail.id}
-          credentialName={detail.name}
+          credentialName={displayTitle}
           onClose={() => setConfirmDelete(false)}
           onDeleted={() => {
             setConfirmDelete(false);
