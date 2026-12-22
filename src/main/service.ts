@@ -17,6 +17,7 @@ import * as db from './db';
 import { decryptSecret, encryptSecret } from './crypto';
 import { getProvider, listProviderMetas } from './providers';
 import { broadcastDataChanged } from './events';
+import { validateProxyUrl } from './net';
 
 function parseJsonFields(json: string): Record<string, string> {
   try {
@@ -536,6 +537,13 @@ export function setSettings(patch: Partial<Settings>): Settings {
   }
   if (patch.theme === 'system' || patch.theme === 'light' || patch.theme === 'dark') {
     next.theme = patch.theme;
+  }
+  if (patch.proxy !== undefined) {
+    const enabled = Boolean(patch.proxy.enabled);
+    const url = String(patch.proxy.url ?? '').trim();
+    const proxyError = validateProxyUrl(url);
+    if (proxyError) throw new Error(proxyError);
+    next.proxy = { enabled, url };
   }
   return db.saveSettings(next);
 }

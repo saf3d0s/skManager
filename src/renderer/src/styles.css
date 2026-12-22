@@ -968,6 +968,22 @@ button:disabled {
   gap: var(--spacer-8);
 }
 
+.checkRow {
+  display: flex;
+  align-items: center;
+  gap: var(--spacer-8);
+  color: var(--text);
+  font: var(--weight-regular) var(--text-body) var(--font-sans);
+  cursor: pointer;
+}
+
+.checkRow input[type='checkbox'] {
+  width: 16px;
+  height: 16px;
+  accent-color: var(--brand);
+  cursor: pointer;
+}
+
 .input {
   width: 100%;
   padding: var(--spacer-8) var(--spacer-12);

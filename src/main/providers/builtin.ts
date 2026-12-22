@@ -1,5 +1,6 @@
 import type { BuiltinProviderId, ProviderMeta, SnapshotPayload } from '@shared/types';
 import { parseHttpUrl, verifyModelList } from './custom';
+import { fetchWithProxy } from '../net';
 
 type AuthCheck = 'openrouter-key' | 'ppio-user';
 
@@ -149,7 +150,7 @@ function buildAuthCheckUrl(preset: BuiltinPreset, baseUrl: string): string {
 async function checkBearerAuth(apiKey: string, authUrl: string, displayName: string): Promise<void> {
   let res: Response;
   try {
-    res = await fetch(authUrl, {
+    res = await fetchWithProxy(authUrl, {
       method: 'GET',
       headers: {
         Authorization: `Bearer ${apiKey}`,

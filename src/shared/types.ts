@@ -102,9 +102,15 @@ export interface OverviewData {
   excludedAccounts: number;
 }
 
+export interface ProxySettings {
+  enabled: boolean;
+  url: string;
+}
+
 export interface Settings {
   pollIntervalSec: number;
   theme: 'system' | 'light' | 'dark';
+  proxy: ProxySettings;
 }
 
 export interface AddCredentialInput {

@@ -1,4 +1,5 @@
 import type { ProviderMeta, SnapshotPayload } from '@shared/types';
+import { fetchWithProxy } from '../net';
 
 export const deepseekMeta: ProviderMeta = {
   id: 'deepseek',
@@ -64,7 +65,7 @@ export async function fetchDeepSeekBalance(
 
   let res: Response;
   try {
-    res = await fetch(endpoint, {
+    res = await fetchWithProxy(endpoint, {
       method: 'GET',
       headers: {
         Authorization: `Bearer ${key}`,

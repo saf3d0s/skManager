@@ -1,4 +1,5 @@
 import type { ProviderMeta, SnapshotPayload } from '@shared/types';
+import { fetchWithProxy } from '../net';
 
 export const customMeta: ProviderMeta = {
   id: 'custom',
@@ -295,7 +296,7 @@ export async function verifyInference(
 
   let res: Response;
   try {
-    res = await fetch(endpoint, {
+    res = await fetchWithProxy(endpoint, {
       method: 'POST',
       headers: {
         Authorization: `Bearer ${key}`,
@@ -368,7 +369,7 @@ export async function verifyModelList(
 
   let res: Response;
   try {
-    res = await fetch(modelsUrl, {
+    res = await fetchWithProxy(modelsUrl, {
       method: 'GET',
       headers: {
         Authorization: `Bearer ${key}`,
@@ -470,7 +471,7 @@ export async function verifyCustomKey(
 
   let res: Response;
   try {
-    res = await fetch(url.toString(), {
+    res = await fetchWithProxy(url.toString(), {
       method,
       headers,
       body,
@@ -521,7 +522,7 @@ export async function fetchCustomBalance(
 
   let res: Response;
   try {
-    res = await fetch(url.toString(), {
+    res = await fetchWithProxy(url.toString(), {
       method: 'GET',
       headers: {
         Authorization: `Bearer ${key}`,

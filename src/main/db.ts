@@ -284,6 +284,7 @@ export function getOverview(): OverviewData {
 const DEFAULT_SETTINGS: Settings = {
   pollIntervalSec: 60,
   theme: 'system',
+  proxy: { enabled: false, url: '' },
 };
 
 export function getSettings(): Settings {
@@ -294,10 +295,13 @@ export function getSettings(): Settings {
 
   const poll = Number(map.get('pollIntervalSec'));
   const themeRaw = map.get('theme');
+  const proxyEnabled = map.get('proxyEnabled') === 'true';
+  const proxyUrl = (map.get('proxyUrl') ?? '').trim();
 
   return {
     pollIntervalSec: Number.isFinite(poll) && poll >= 5 && poll <= 86400 ? Math.round(poll) : DEFAULT_SETTINGS.pollIntervalSec,
     theme: themeRaw === 'light' || themeRaw === 'dark' ? themeRaw : 'system',
+    proxy: { enabled: proxyEnabled, url: proxyUrl },
   };
 }
 
@@ -307,5 +311,7 @@ export function saveSettings(next: Settings): Settings {
   );
   stmt.run('pollIntervalSec', String(next.pollIntervalSec));
   stmt.run('theme', next.theme);
+  stmt.run('proxyEnabled', String(Boolean(next.proxy.enabled)));
+  stmt.run('proxyUrl', next.proxy.url.trim());
   return getSettings();
 }

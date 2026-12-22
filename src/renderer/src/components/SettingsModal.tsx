@@ -28,6 +28,8 @@ export function SettingsModal({ settings, onClose, onSaved }: SettingsModalProps
   );
   const [pollUnit, setPollUnit] = useState<PollUnit>(initialUnit);
   const [theme, setTheme] = useState<Settings['theme']>(settings.theme);
+  const [proxyEnabled, setProxyEnabled] = useState(settings.proxy.enabled);
+  const [proxyUrl, setProxyUrl] = useState(settings.proxy.url);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -72,10 +74,33 @@ export function SettingsModal({ settings, onClose, onSaved }: SettingsModalProps
       return;
     }
 
+    if (proxyEnabled) {
+      const url = proxyUrl.trim();
+      if (!url) {
+        setError('请填写代理地址，或关闭「启用代理」');
+        return;
+      }
+      let parsed: URL;
+      try {
+        parsed = new URL(url);
+      } catch {
+        setError('代理地址格式无效，请填写 http://、https:// 或 socks5:// 开头的地址');
+        return;
+      }
+      if (!['http:', 'https:', 'socks5:', 'socks:'].includes(parsed.protocol)) {
+        setError('代理地址仅支持 http://、https:// 或 socks5:// 协议');
+        return;
+      }
+    }
+
     setSaving(true);
     setError(null);
     try {
-      const next = await window.sk.settings.set({ pollIntervalSec, theme });
+      const next = await window.sk.settings.set({
+        pollIntervalSec,
+        theme,
+        proxy: { enabled: proxyEnabled, url: proxyUrl.trim() },
+      });
       onSaved(next);
     } catch (err) {
       setError(err instanceof Error ? err.message : '保存失败');
@@ -136,6 +161,39 @@ export function SettingsModal({ settings, onClose, onSaved }: SettingsModalProps
             <option value="light">浅色</option>
             <option value="dark">深色</option>
           </select>
+        </div>
+
+        <div className="field">
+          <span className="fieldLabel">流量代理</span>
+          <label className="checkRow">
+            <input
+              type="checkbox"
+              checked={proxyEnabled}
+              onChange={(event) => {
+                setProxyEnabled(event.target.checked);
+                setError(null);
+              }}
+            />
+            <span>启用代理</span>
+          </label>
+          {proxyEnabled && (
+            <>
+              <input
+                className="input"
+                type="text"
+                value={proxyUrl}
+                placeholder="如 http://127.0.0.1:7890 或 socks5://127.0.0.1:1080"
+                onChange={(event) => {
+                  setProxyUrl(event.target.value);
+                  setError(null);
+                }}
+                aria-label="代理地址"
+              />
+              <span className="formHint">
+                校验、余额查询等请求会通过该代理转发；支持 http、https 与 socks5 协议，保存后立即生效。
+              </span>
+            </>
+          )}
         </div>
 
         <p className="formHint">
