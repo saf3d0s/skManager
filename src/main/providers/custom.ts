@@ -64,7 +64,7 @@ export const customMeta: ProviderMeta = {
       name: 'checkModel',
       label: '推理校验模型（可选）',
       type: 'text',
-      placeholder: '留空自动选择模型列表中的模型；填写后优先使用该模型',
+      placeholder: '留空自动尝试模型列表中的多个模型；填写后仅校验该模型',
       required: false,
       wide: true,
     },
@@ -148,7 +148,13 @@ export function parseHttpUrl(raw: string, label: string): URL {
 
 const MAX_MODELS_RESPONSE_BYTES = 4 * 1024 * 1024;
 
-function readModelIds(data: unknown): string[] {
+interface ModelEntry {
+  id: string;
+  serviceStatus: string | null;
+  createdAt: number | null;
+}
+
+function readModelEntries(data: unknown): ModelEntry[] {
   const listing =
     data !== null && typeof data === 'object' ? (data as { data?: unknown; models?: unknown }) : null;
   let entries: Array<{ key?: string; raw: unknown }> = [];
@@ -167,7 +173,7 @@ function readModelIds(data: unknown): string[] {
     throw new Error('模型列表接口返回的 JSON 中没有有效的模型列表（需要 data 或 models 字段）');
   }
 
-  const ids: string[] = [];
+  const result: ModelEntry[] = [];
   const seen = new Set<string>();
   for (const { key, raw } of entries) {
     if (raw === null || typeof raw !== 'object' || Array.isArray(raw)) continue;
@@ -175,6 +181,11 @@ function readModelIds(data: unknown): string[] {
       id?: unknown;
       name?: unknown;
       supportedGenerationMethods?: unknown;
+      service_status?: unknown;
+      status?: unknown;
+      serviceStatus?: unknown;
+      created?: unknown;
+      created_at?: unknown;
     };
     const methods = entry.supportedGenerationMethods;
     if (Array.isArray(methods) && !methods.includes('generateContent')) continue;
@@ -191,19 +202,43 @@ function readModelIds(data: unknown): string[] {
     if (fromModelsArray && id.startsWith('models/')) id = id.slice('models/'.length);
     if (!id || seen.has(id)) continue;
     seen.add(id);
-    ids.push(id);
+
+    let serviceStatus: string | null = null;
+    for (const field of [entry.service_status, entry.status, entry.serviceStatus]) {
+      if (typeof field === 'string' && field.trim()) {
+        serviceStatus = field.trim();
+        break;
+      }
+    }
+    let createdAt: number | null = null;
+    for (const field of [entry.created, entry.created_at]) {
+      if (typeof field === 'number' && Number.isFinite(field)) {
+        createdAt = field;
+        break;
+      }
+    }
+    result.push({ id, serviceStatus, createdAt });
   }
-  if (ids.length === 0) throw new Error('模型列表接口未返回任何可用模型');
-  return ids;
+  if (result.length === 0) throw new Error('模型列表接口未返回任何可用模型');
+  return result;
 }
 
 const MAX_INFERENCE_RESPONSE_CHARS = 2 * 1024 * 1024;
 const MAX_ERROR_MESSAGE_CHARS = 300;
 const NON_CHAT_MODEL_RE =
   /(embed|rerank|whisper|tts|speech|audio|image|video|moderation|guard|realtime|transcribe|translation|ocr|bge-|clip)/i;
+const UNAVAILABLE_STATUS_RE = /unavailable|deprecated|retired|disabled|offline|deleted|maintenance/i;
+const INFERENCE_MODEL_LIMIT = 5;
 
-function pickInferenceModel(models: string[]): string | null {
-  return models.find((id) => !NON_CHAT_MODEL_RE.test(id)) ?? null;
+class InferenceRetryableError extends Error {}
+
+function pickInferenceModels(entries: ModelEntry[]): string[] {
+  const candidates = entries
+    .filter((entry) => !entry.serviceStatus || !UNAVAILABLE_STATUS_RE.test(entry.serviceStatus))
+    .filter((entry) => !NON_CHAT_MODEL_RE.test(entry.id))
+    .sort((a, b) => (b.createdAt ?? 0) - (a.createdAt ?? 0))
+    .map((entry) => entry.id);
+  return [...new Set(candidates)].slice(0, INFERENCE_MODEL_LIMIT);
 }
 
 function extractInferenceError(status: number, text: string, model: string): string {
@@ -293,7 +328,7 @@ export async function verifyInference(
   }
   if (!res.ok) {
     const text = await res.text().catch(() => '');
-    throw new Error(extractInferenceError(res.status, text, model));
+    throw new InferenceRetryableError(extractInferenceError(res.status, text, model));
   }
 
   const text = await res.text();
@@ -309,7 +344,7 @@ export async function verifyInference(
   if (data && typeof data === 'object' && !Array.isArray(data)) {
     const errRaw = (data as Record<string, unknown>).error;
     if (errRaw !== undefined && errRaw !== null && errRaw !== false) {
-      throw new Error(extractInferenceError(200, text, model));
+      throw new InferenceRetryableError(extractInferenceError(200, text, model));
     }
   }
 }
@@ -372,14 +407,30 @@ export async function verifyModelList(
   } catch {
     throw new Error('模型列表接口返回的内容不是有效 JSON');
   }
-  const models = readModelIds(data);
+  const entries = readModelEntries(data);
+  const models = entries.map((entry) => entry.id);
   const configuredModel = (fields.checkModel ?? '').trim();
-  const inferenceModel = configuredModel || pickInferenceModel(models);
-  if (inferenceModel) {
-    const inferenceBase = base.endsWith('/models')
-      ? base.slice(0, -'/models'.length)
-      : base;
-    await verifyInference(key, inferenceBase, inferenceModel);
+  const inferenceBase = base.endsWith('/models')
+    ? base.slice(0, -'/models'.length)
+    : base;
+  if (configuredModel) {
+    await verifyInference(key, inferenceBase, configuredModel);
+  } else {
+    const candidates = pickInferenceModels(entries);
+    let lastError: Error | null = null;
+    for (const modelId of candidates) {
+      try {
+        await verifyInference(key, inferenceBase, modelId);
+        lastError = null;
+        break;
+      } catch (err) {
+        const error = err instanceof Error ? err : new Error(String(err));
+        lastError = error;
+        if (error instanceof InferenceRetryableError) continue;
+        throw error;
+      }
+    }
+    if (lastError) throw lastError;
   }
   return { models };
 }
