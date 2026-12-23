@@ -7,7 +7,7 @@ export const customMeta: ProviderMeta = {
   kind: 'money',
   autoRefresh: true,
   apiKeyLabel: 'API Key',
-  hint: '支持三种方式：仅保管（不发送请求）、校验有效性（通过接口判断订阅类 Key 是否有效）和查询余额（按 JSON 字段路径解析余额并计入总览）。所有请求都会携带 Authorization: Bearer <API Key>。',
+  hint: '支持三种方式：仅保管（不发送请求）、校验有效性（通过接口判断订阅类 Key 是否有效）和查询余额（按 JSON 字段路径解析余额并计入总览）。默认携带 Authorization: Bearer <API Key>；模型列表校验可选择 Anthropic 原生协议，改用 x-api-key 和 anthropic-version。',
   fields: [
     {
       name: 'endpoint',
@@ -51,6 +51,13 @@ export const customMeta: ProviderMeta = {
       label: '校验方式',
       type: 'text',
       placeholder: 'models 或 request',
+      required: false,
+    },
+    {
+      name: 'checkProtocol',
+      label: '接口协议',
+      type: 'text',
+      placeholder: 'openai 或 anthropic，默认 openai',
       required: false,
     },
     {
@@ -279,11 +286,35 @@ function extractInferenceError(status: number, text: string, model: string): str
   return `推理校验失败（${tag}）：${clipped}`;
 }
 
+function checkProtocolOf(raw = ''): 'openai' | 'anthropic' {
+  const protocol = raw.trim() || 'openai';
+  if (protocol !== 'openai' && protocol !== 'anthropic') {
+    throw new Error('接口协议仅支持 OpenAI 兼容或 Anthropic 原生');
+  }
+  return protocol;
+}
+
+function anthropicEndpoint(base: string, endpoint: 'models' | 'messages'): string {
+  const url = parseHttpUrl(base, '接口地址');
+  let path = url.pathname.replace(/\/+$/, '').replace(/\/(models|messages)$/, '');
+  if (!path.endsWith('/v1')) path += '/v1';
+  url.pathname = `${path}/${endpoint}`;
+  return url.toString();
+}
+
+function checkHeaders(key: string, protocol: 'openai' | 'anthropic'): Record<string, string> {
+  return protocol === 'anthropic'
+    ? { 'x-api-key': key, 'anthropic-version': '2023-06-01', Accept: 'application/json' }
+    : { Authorization: `Bearer ${key}`, Accept: 'application/json' };
+}
+
 export async function verifyInference(
   apiKey: string,
   baseUrl: string,
   modelId: string,
+  checkProtocol = 'openai',
 ): Promise<void> {
+  const protocol = checkProtocolOf(checkProtocol);
   const key = apiKey.trim();
   const model = modelId.trim();
   if (!key) throw new Error('请填写 API Key');
@@ -291,7 +322,9 @@ export async function verifyInference(
   const rawBase = baseUrl.trim();
   if (!rawBase) throw new Error('请填写接口地址');
   const base = rawBase.replace(/\/+$/, '');
-  const endpoint = base.endsWith('/chat/completions') ? base : `${base}/chat/completions`;
+  const endpoint = protocol === 'anthropic'
+    ? anthropicEndpoint(base, 'messages')
+    : base.endsWith('/chat/completions') ? base : `${base}/chat/completions`;
   parseHttpUrl(endpoint, '接口地址');
 
   let res: Response;
@@ -299,8 +332,7 @@ export async function verifyInference(
     res = await fetchWithProxy(endpoint, {
       method: 'POST',
       headers: {
-        Authorization: `Bearer ${key}`,
-        Accept: 'application/json',
+        ...checkHeaders(key, protocol),
         'Content-Type': 'application/json',
       },
       body: JSON.stringify({
@@ -348,6 +380,12 @@ export async function verifyInference(
       throw new InferenceRetryableError(extractInferenceError(200, text, model));
     }
   }
+  if (protocol === 'anthropic') {
+    const message = data as { type?: unknown; role?: unknown; content?: unknown } | null;
+    if (!message || message.type !== 'message' || message.role !== 'assistant' || !Array.isArray(message.content)) {
+      throw new Error(`推理校验接口未返回有效的 Anthropic 消息（模型 ${model}）`);
+    }
+  }
 }
 
 export async function verifyModelList(
@@ -359,22 +397,18 @@ export async function verifyModelList(
 
   const rawBaseUrl = (fields.checkBaseUrl ?? '').trim();
   if (!rawBaseUrl) throw new Error('请填写接口地址');
+  const protocol = checkProtocolOf(fields.checkProtocol);
   const base = rawBaseUrl.replace(/\/+$/, '');
-  if (base.endsWith('/models')) {
-    parseHttpUrl(base, '接口地址');
-  } else {
-    parseHttpUrl(`${base}/models`, '接口地址');
-  }
-  const modelsUrl = base.endsWith('/models') ? base : `${base}/models`;
+  const modelsUrl = protocol === 'anthropic'
+    ? anthropicEndpoint(base, 'models')
+    : base.endsWith('/models') ? base : `${base}/models`;
+  parseHttpUrl(modelsUrl, '接口地址');
 
   let res: Response;
   try {
     res = await fetchWithProxy(modelsUrl, {
       method: 'GET',
-      headers: {
-        Authorization: `Bearer ${key}`,
-        Accept: 'application/json',
-      },
+      headers: checkHeaders(key, protocol),
       signal: AbortSignal.timeout(10000),
     });
   } catch (err) {
@@ -411,17 +445,17 @@ export async function verifyModelList(
   const entries = readModelEntries(data);
   const models = entries.map((entry) => entry.id);
   const configuredModel = (fields.checkModel ?? '').trim();
-  const inferenceBase = base.endsWith('/models')
+  const inferenceBase = protocol === 'openai' && base.endsWith('/models')
     ? base.slice(0, -'/models'.length)
     : base;
   if (configuredModel) {
-    await verifyInference(key, inferenceBase, configuredModel);
+    await verifyInference(key, inferenceBase, configuredModel, protocol);
   } else {
     const candidates = pickInferenceModels(entries);
     let lastError: Error | null = null;
     for (const modelId of candidates) {
       try {
-        await verifyInference(key, inferenceBase, modelId);
+        await verifyInference(key, inferenceBase, modelId, protocol);
         lastError = null;
         break;
       } catch (err) {

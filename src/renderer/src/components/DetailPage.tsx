@@ -167,7 +167,19 @@ function VerifyPanel({
   const body = (fields.checkBody ?? '').trim();
   const checkModel = (fields.checkModel ?? '').trim();
   const normalizedBase = url.replace(/\/+$/, '');
-  const modelsEndpoint =
+  const isAnthropic = isModels && (fields.checkProtocol ?? '').trim() === 'anthropic';
+  const nativeEndpoint = (endpoint: 'models' | 'messages') => {
+    try {
+      const parsed = new URL(url);
+      let path = parsed.pathname.replace(/\/+$/, '').replace(/\/(models|messages)$/, '');
+      if (!path.endsWith('/v1')) path += '/v1';
+      parsed.pathname = `${path}/${endpoint}`;
+      return parsed.toString();
+    } catch {
+      return '';
+    }
+  };
+  const modelsEndpoint = isAnthropic ? nativeEndpoint('models') :
     isModels && url
       ? normalizedBase.endsWith('/models')
         ? normalizedBase
@@ -176,7 +188,7 @@ function VerifyPanel({
   const inferenceBase = normalizedBase.endsWith('/models')
     ? normalizedBase.slice(0, -'/models'.length)
     : normalizedBase;
-  const inferenceEndpoint =
+  const inferenceEndpoint = isAnthropic ? nativeEndpoint('messages') :
     isModels && inferenceBase
       ? inferenceBase.endsWith('/chat/completions')
         ? inferenceBase

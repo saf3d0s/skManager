@@ -15,11 +15,11 @@ type CustomMode = 'stored' | 'validate' | 'balance';
 type CheckMode = 'models' | 'request';
 
 const CHECK_MODE_FIELDS: Record<CheckMode, string[]> = {
-  models: ['checkBaseUrl', 'checkModel'],
+  models: ['checkProtocol', 'checkBaseUrl', 'checkModel'],
   request: ['checkUrl', 'checkMethod', 'checkBody'],
 };
 
-const CHECK_ALL_FIELDS = ['checkMode', 'checkBaseUrl', 'checkModel', 'checkUrl', 'checkMethod', 'checkBody'];
+const CHECK_ALL_FIELDS = ['checkMode', 'checkProtocol', 'checkBaseUrl', 'checkModel', 'checkUrl', 'checkMethod', 'checkBody'];
 
 const CHECK_MODE_TABS: Array<{ id: CheckMode; label: string }> = [
   { id: 'models', label: '模型列表' },
@@ -32,6 +32,9 @@ const CHECK_MODE_HINTS: Record<CheckMode, string> = {
   request:
     '携带 Bearer <API Key> 请求校验接口：2xx 判定有效，401/403 判定失效；适合没有模型列表接口的订阅类 Key。每次自动刷新会重新校验，不计入总览。',
 };
+
+const ANTHROPIC_MODELS_HINT =
+  '使用 Anthropic 原生协议：携带 x-api-key: <API Key> 和 anthropic-version: 2023-06-01（不携带 Bearer），GET /v1/models 获取模型列表，再 POST /v1/messages 发送 max_tokens:1、stream:false 的最小推理请求，响应须为 assistant message 且包含 content 数组。接口根地址会自动补 /v1，已有 /v1 不重复，也支持填写完整 /models 或 /messages 端点。留空推理校验模型会自动尝试多个候选，指定后仅校验该模型。每次刷新都会消耗极少量 token；不查询余额，不计入总览。';
 
 const CUSTOM_MODE_FIELDS: Record<CustomMode, string[]> = {
   stored: [],
@@ -357,7 +360,9 @@ export function CredentialModal({
   const hint = meta
     ? providerId === 'custom'
       ? customMode === 'validate'
-        ? CHECK_MODE_HINTS[checkMode]
+        ? checkMode === 'models' && (fields.checkProtocol ?? '').trim() === 'anthropic'
+          ? ANTHROPIC_MODELS_HINT
+          : CHECK_MODE_HINTS[checkMode]
         : CUSTOM_MODE_HINTS[customMode]
       : meta.hint
     : '';
@@ -533,6 +538,18 @@ export function CredentialModal({
                     >
                       <option value="bearer">API Key（Authorization: Bearer）</option>
                       <option value="dsh-token">Auth Token（x-dsh-auth-token）</option>
+                    </select>
+                  ) : providerId === 'custom' && field.name === 'checkProtocol' ? (
+                    <select
+                      className="input"
+                      value={fields.checkProtocol || 'openai'}
+                      disabled={submitting}
+                      onChange={(event) =>
+                        setFields((prev) => ({ ...prev, checkProtocol: event.target.value }))
+                      }
+                    >
+                      <option value="openai">OpenAI 兼容</option>
+                      <option value="anthropic">Anthropic 原生</option>
                     </select>
                   ) : field.name === 'checkMethod' ? (
                     <select

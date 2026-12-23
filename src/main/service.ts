@@ -166,6 +166,7 @@ function validateCustomFields(providerId: string, fields: Record<string, string>
   const toppedUpPath = (fields.toppedUpPath ?? '').trim();
   const grantedPath = (fields.grantedPath ?? '').trim();
   const checkMode = (fields.checkMode ?? '').trim().toLowerCase();
+  const checkProtocol = (fields.checkProtocol ?? '').trim();
   const checkBaseUrl = (fields.checkBaseUrl ?? '').trim();
   const checkModel = (fields.checkModel ?? '').trim();
   const checkUrl = (fields.checkUrl ?? '').trim();
@@ -181,6 +182,14 @@ function validateCustomFields(providerId: string, fields: Record<string, string>
     Boolean(checkBaseUrl) ||
     Boolean(checkModel) ||
     Boolean(checkUrl);
+
+  const isModels = checkMode === 'models' || (!checkMode && Boolean(checkBaseUrl));
+  if (checkProtocol) {
+    if (!isModels) return '接口协议仅适用于模型列表校验';
+    if (checkProtocol !== 'openai' && checkProtocol !== 'anthropic') {
+      return '接口协议仅支持 OpenAI 兼容或 Anthropic 原生';
+    }
+  }
 
   if (!isValidate) {
     if (checkMethod || checkBody) {
@@ -201,7 +210,6 @@ function validateCustomFields(providerId: string, fields: Record<string, string>
     return '「校验有效性」与「查询余额」不能同时配置，请只保留一种方式';
   }
 
-  const isModels = checkMode === 'models' || (!checkMode && Boolean(checkBaseUrl));
   if (isModels) {
     if (checkUrl) return '「模型列表」与「自定义请求」不能同时配置，请只保留一种校验方式';
     if (!checkBaseUrl) return '请填写接口地址';
