@@ -7,6 +7,7 @@ import type {
   OverviewData,
   RefreshAllResult,
   RefreshOneResult,
+  RefreshProgress,
   RevealResult,
   Settings,
   SnapshotPayload,
@@ -16,7 +17,7 @@ import type {
 import * as db from './db';
 import { decryptSecret, encryptSecret } from './crypto';
 import { getProvider, listProviderMetas } from './providers';
-import { broadcastDataChanged } from './events';
+import { broadcastDataChanged, broadcastRefreshProgress, scheduleDataChanged } from './events';
 import { validateProxyUrl } from './net';
 
 function parseJsonFields(json: string): Record<string, string> {
@@ -451,7 +452,58 @@ export async function revealCredential(id: string): Promise<RevealResult> {
   }
 }
 
-export async function refreshCredential(id: string): Promise<RefreshOneResult> {
+const refreshTasks = new Map<string, Promise<RefreshOneResult>>();
+const refreshQueue: Array<{ id: string; resolve: (result: RefreshOneResult) => void }> = [];
+const activeOrigins = new Map<string, number>();
+let activeRefreshes = 0;
+
+function refreshOrigin(id: string): string {
+  try {
+    const row = db.getCredentialRow(id);
+    const provider = row && getProvider(row.provider_id);
+    return row && provider
+      ? new URL(provider.refreshAddress(parseJsonFields(row.fields_json))).origin
+      : 'invalid';
+  } catch {
+    // 无效地址仍交由供应商现有逻辑校验。
+    return 'invalid';
+  }
+}
+
+function drainRefreshQueue(): void {
+  while (activeRefreshes < 5) {
+    const index = refreshQueue.findIndex((task) => (activeOrigins.get(refreshOrigin(task.id)) ?? 0) < 2);
+    if (index < 0) return;
+    const [task] = refreshQueue.splice(index, 1);
+    const origin = refreshOrigin(task.id);
+    activeRefreshes += 1;
+    activeOrigins.set(origin, (activeOrigins.get(origin) ?? 0) + 1);
+    void doRefreshCredential(task.id)
+      .catch((err): RefreshOneResult => ({ ok: false, error: err instanceof Error ? err.message : '刷新失败' }))
+      .finally(() => {
+        refreshTasks.delete(task.id);
+        activeRefreshes -= 1;
+        const remaining = (activeOrigins.get(origin) ?? 1) - 1;
+        if (remaining) activeOrigins.set(origin, remaining);
+        else activeOrigins.delete(origin);
+        drainRefreshQueue();
+      })
+      .then(task.resolve);
+  }
+}
+
+export function refreshCredential(id: string): Promise<RefreshOneResult> {
+  const existing = refreshTasks.get(id);
+  if (existing) return existing;
+  let resolve!: (result: RefreshOneResult) => void;
+  const promise = new Promise<RefreshOneResult>((done) => { resolve = done; });
+  refreshTasks.set(id, promise);
+  refreshQueue.push({ id, resolve });
+  drainRefreshQueue();
+  return promise;
+}
+
+async function doRefreshCredential(id: string): Promise<RefreshOneResult> {
   const row = db.getCredentialRow(id);
   if (!row) return { ok: false, error: '凭证不存在或已被删除' };
 
@@ -463,7 +515,9 @@ export async function refreshCredential(id: string): Promise<RefreshOneResult> {
   try {
     const apiKey = await decryptSecret(row.secret_ciphertext);
     const fields = parseJsonFields(row.fields_json);
+    if (!db.getCredentialRow(id)) return { ok: false, error: '凭证不存在或已被删除' };
     const payload = await provider.fetchPayload({ apiKey, fields });
+    if (!db.getCredentialRow(id)) return { ok: false, error: '凭证不存在或已被删除' };
     if (shouldStoreSnapshot(id, payload)) {
       db.insertSnapshot(id, now, payload);
     }
@@ -473,19 +527,27 @@ export async function refreshCredential(id: string): Promise<RefreshOneResult> {
       last_error: null,
       updated_at: new Date(now).toISOString(),
     });
+    scheduleDataChanged();
     return { ok: true };
   } catch (err) {
     const message = err instanceof Error ? err.message : '刷新失败';
+    if (!db.getCredentialRow(id)) return { ok: false, error: '凭证不存在或已被删除' };
     db.updateCredentialRow(id, {
       last_checked_at: now,
       last_status: 'error',
       last_error: message,
     });
+    scheduleDataChanged();
     return { ok: false, error: message };
   }
 }
 
 let refreshInFlight: Promise<RefreshAllResult> | null = null;
+let refreshProgress: RefreshProgress = { running: false, total: 0, completed: 0, refreshed: 0, failed: 0 };
+
+export function getRefreshProgress(): RefreshProgress {
+  return { ...refreshProgress };
+}
 
 export function refreshAll(): Promise<RefreshAllResult> {
   if (!refreshInFlight) {
@@ -497,20 +559,26 @@ export function refreshAll(): Promise<RefreshAllResult> {
 }
 
 async function doRefreshAll(): Promise<RefreshAllResult> {
-  const rows = db.listCredentialRows();
-  let refreshed = 0;
-  let failed = 0;
-  for (const row of rows) {
-    const provider = getProvider(row.provider_id);
-    if (!provider?.meta.autoRefresh || row.kind === 'stored') continue;
-    const result = await refreshCredential(row.id);
-    if (result.ok) refreshed += 1;
-    else failed += 1;
-  }
-  if (refreshed > 0 || failed > 0) {
+  const rows = db.listCredentialRows().filter((row) =>
+    getProvider(row.provider_id)?.meta.autoRefresh && row.kind !== 'stored',
+  );
+  refreshProgress = { running: true, total: rows.length, completed: 0, refreshed: 0, failed: 0 };
+  broadcastRefreshProgress(getRefreshProgress());
+  try {
+    await Promise.all(rows.map(async (row) => {
+      const result = await refreshCredential(row.id);
+      refreshProgress.completed += 1;
+      if (result.ok) refreshProgress.refreshed += 1;
+      else refreshProgress.failed += 1;
+      broadcastRefreshProgress(getRefreshProgress());
+    }));
+    const { refreshed, failed } = refreshProgress;
+    return { ok: failed === 0, refreshed, failed };
+  } finally {
+    refreshProgress.running = false;
+    broadcastRefreshProgress(getRefreshProgress());
     broadcastDataChanged();
   }
-  return { ok: failed === 0, refreshed, failed };
 }
 
 export function getOverview(): OverviewData {

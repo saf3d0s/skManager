@@ -140,6 +140,14 @@ export interface RevealResult {
   error?: string;
 }
 
+export interface RefreshProgress {
+  running: boolean;
+  total: number;
+  completed: number;
+  refreshed: number;
+  failed: number;
+}
+
 export interface RefreshAllResult {
   ok: boolean;
   refreshed: number;
@@ -172,6 +180,7 @@ export interface SkApi {
   refresh: {
     all(): Promise<RefreshAllResult>;
     one(id: string): Promise<RefreshOneResult>;
+    getProgress(): Promise<RefreshProgress>;
   };
   settings: {
     get(): Promise<Settings>;
@@ -180,5 +189,6 @@ export interface SkApi {
   clipboard: {
     write(text: string): Promise<boolean>;
   };
-  onDataChanged(cb: () => void): void;
+  onDataChanged(cb: () => void): () => void;
+  onRefreshProgress(cb: (progress: RefreshProgress) => void): () => void;
 }

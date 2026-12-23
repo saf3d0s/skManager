@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
-import type { CredentialSummary, OverviewData, Settings } from '@shared/types';
+import type { CredentialSummary, OverviewData, RefreshProgress, Settings } from '@shared/types';
 import { formatMoney, formatTokens, intervalLabel, relativeTime } from '../format';
 import { KeyText } from './KeyText';
 import { ChevronRightIcon, PencilIcon, SettingsIcon, TrashIcon } from './Icons';
@@ -12,6 +12,7 @@ interface ListPageProps {
   overview: OverviewData | null;
   settings: Settings | null;
   refreshing: boolean;
+  refreshProgress: RefreshProgress;
   onRefresh: () => void;
   onAdd: () => void;
   onOpen: (id: string) => void;
@@ -220,6 +221,7 @@ export function ListPage({
   overview,
   settings,
   refreshing,
+  refreshProgress,
   onRefresh,
   onAdd,
   onOpen,
@@ -282,6 +284,11 @@ export function ListPage({
           </div>
         </div>
         <div className="headActions">
+          {(refreshProgress.running || refreshProgress.total > 0) && (
+            <span className="caption" role="status">
+              已完成 {refreshProgress.completed}/{refreshProgress.total} · 失败 {refreshProgress.failed}
+            </span>
+          )}
           <button className="btn" type="button" onClick={onRefresh} disabled={refreshing}>
             {refreshing ? '刷新中…' : '刷新'}
           </button>

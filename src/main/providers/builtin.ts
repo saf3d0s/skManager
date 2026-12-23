@@ -181,6 +181,10 @@ async function checkBearerAuth(apiKey: string, authUrl: string, displayName: str
   await res.body?.cancel().catch(() => {});
 }
 
+export function builtinBaseUrl(preset: BuiltinPreset, fields: Record<string, string>): string {
+  return (fields.checkBaseUrl ?? '').trim() || preset.baseUrl;
+}
+
 export async function verifyBuiltinKey(
   preset: BuiltinPreset,
   apiKey: string,
@@ -188,7 +192,7 @@ export async function verifyBuiltinKey(
 ): Promise<SnapshotPayload> {
   const key = apiKey.trim();
   if (!key) throw new Error('请填写 API Key');
-  const baseUrl = (fields.checkBaseUrl ?? '').trim() || preset.baseUrl;
+  const baseUrl = builtinBaseUrl(preset, fields);
   if (preset.authCheck) {
     const authUrl = buildAuthCheckUrl(preset, baseUrl);
     await checkBearerAuth(key, authUrl, preset.displayName);

@@ -24,11 +24,8 @@ export function registerIpc(): void {
   );
 
   ipcMain.handle('refresh:all', () => service.refreshAll());
-  ipcMain.handle('refresh:one', async (_event, id: string) => {
-    const result = await service.refreshCredential(id);
-    broadcastDataChanged();
-    return result;
-  });
+  ipcMain.handle('refresh:one', (_event, id: string) => service.refreshCredential(id));
+  ipcMain.handle('refresh:getProgress', () => service.getRefreshProgress());
 
   ipcMain.handle('settings:get', () => service.getSettings());
   ipcMain.handle('settings:set', (_event, patch: Partial<Settings>) => {

@@ -45,7 +45,7 @@ function toCents(value: unknown): number {
   return Number.isFinite(n) ? Math.round(n * 100) : 0;
 }
 
-function buildBalanceUrl(fields: Record<string, string>): string {
+export function buildBalanceUrl(fields: Record<string, string>): string {
   const raw = (fields.baseUrl ?? '').trim();
   if (!raw) return 'https://api.deepseek.com/user/balance';
 

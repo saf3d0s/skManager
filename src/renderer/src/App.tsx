@@ -1,5 +1,5 @@
-import { useCallback, useEffect, useState } from 'react';
-import type { CredentialSummary, OverviewData, ProviderMeta, Settings } from '@shared/types';
+import { useCallback, useEffect, useRef, useState } from 'react';
+import type { CredentialSummary, OverviewData, ProviderMeta, RefreshProgress, Settings } from '@shared/types';
 import { ListPage } from './components/ListPage';
 import { DetailPage } from './components/DetailPage';
 import { CredentialModal } from './components/CredentialModal';
@@ -24,31 +24,62 @@ export default function App() {
   const [banner, setBanner] = useState<string | null>(null);
   const [dataVersion, setDataVersion] = useState(0);
 
-  const loadAll = useCallback(async () => {
-    try {
-      const [providerList, credentialList, overviewData] = await Promise.all([
-        window.sk.providers.list(),
-        window.sk.credentials.list(),
-        window.sk.overview.get(),
-      ]);
-      setProviders(providerList);
-      setCredentials(credentialList);
-      setOverview(overviewData);
-    } catch (err) {
-      setBanner(err instanceof Error ? err.message : '数据加载失败');
-    }
+  const [refreshProgress, setRefreshProgress] = useState<RefreshProgress>({
+    running: false, total: 0, completed: 0, refreshed: 0, failed: 0,
+  });
+  const loadState = useRef({ running: null as Promise<void> | null, dirty: false });
+  const mounted = useRef(false);
+
+  const loadAll = useCallback(() => {
+    const state = loadState.current;
+    state.dirty = true;
+    if (state.running) return state.running;
+    state.running = (async () => {
+      while (state.dirty && mounted.current) {
+        state.dirty = false;
+        try {
+          const [providerList, credentialList, overviewData] = await Promise.all([
+            window.sk.providers.list(),
+            window.sk.credentials.list(),
+            window.sk.overview.get(),
+          ]);
+          if (!mounted.current) return;
+          setProviders(providerList);
+          setCredentials(credentialList);
+          setOverview(overviewData);
+        } catch (err) {
+          if (mounted.current) setBanner(err instanceof Error ? err.message : '数据加载失败');
+        }
+      }
+    })().finally(() => { state.running = null; });
+    return state.running;
   }, []);
 
   useEffect(() => {
-    void loadAll();
-    void window.sk.settings
-      .get()
-      .then(setSettings)
-      .catch(() => undefined);
-    window.sk.onDataChanged(() => {
+    mounted.current = true;
+    let active = true;
+    let progressReceived = false;
+    const unsubscribeProgress = window.sk.onRefreshProgress((progress) => {
+      progressReceived = true;
+      if (active) setRefreshProgress(progress);
+    });
+    void window.sk.refresh.getProgress().then((progress) => {
+      if (active && !progressReceived) setRefreshProgress(progress);
+    }).catch(() => undefined);
+    const unsubscribeData = window.sk.onDataChanged(() => {
       setDataVersion((version) => version + 1);
       void loadAll();
     });
+    void loadAll();
+    void window.sk.settings.get().then((next) => {
+      if (active) setSettings(next);
+    }).catch(() => undefined);
+    return () => {
+      active = false;
+      mounted.current = false;
+      unsubscribeData();
+      unsubscribeProgress();
+    };
   }, [loadAll]);
 
   useEffect(() => {
@@ -112,7 +143,8 @@ export default function App() {
           credentials={credentials}
           overview={overview}
           settings={settings}
-          refreshing={refreshing}
+          refreshing={refreshing || refreshProgress.running}
+          refreshProgress={refreshProgress}
           onRefresh={() => void handleRefresh()}
           onAdd={() => setModal({ type: 'add' })}
           onOpen={(id) => setSelectedId(id)}

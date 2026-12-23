@@ -2,6 +2,7 @@ import { contextBridge, ipcRenderer } from 'electron';
 import type {
   AddCredentialInput,
   Settings,
+  RefreshProgress,
   SkApi,
   UpdateCredentialInput,
 } from '@shared/types';
@@ -28,6 +29,7 @@ const api: SkApi = {
   refresh: {
     all: () => ipcRenderer.invoke('refresh:all'),
     one: (id: string) => ipcRenderer.invoke('refresh:one', id),
+    getProgress: () => ipcRenderer.invoke('refresh:getProgress'),
   },
   settings: {
     get: () => ipcRenderer.invoke('settings:get'),
@@ -37,8 +39,14 @@ const api: SkApi = {
     write: (text: string) => ipcRenderer.invoke('clipboard:write', text),
   },
   onDataChanged: (cb: () => void) => {
-    ipcRenderer.removeAllListeners('data:changed');
-    ipcRenderer.on('data:changed', () => cb());
+    const listener = () => cb();
+    ipcRenderer.on('data:changed', listener);
+    return () => ipcRenderer.removeListener('data:changed', listener);
+  },
+  onRefreshProgress: (cb: (progress: RefreshProgress) => void) => {
+    const listener = (_event: Electron.IpcRendererEvent, progress: RefreshProgress) => cb(progress);
+    ipcRenderer.on('refresh:progress', listener);
+    return () => ipcRenderer.removeListener('refresh:progress', listener);
   },
 };
 
