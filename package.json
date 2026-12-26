@@ -1,6 +1,6 @@
 {
   "name": "skmanager",
-  "version": "0.1.15",
+  "version": "0.1.16",
   "description": "AI API Key 余额与用量管理桌面工具",
   "main": "./out/main/index.js",
   "author": "skManager",
