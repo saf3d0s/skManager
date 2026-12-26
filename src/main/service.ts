@@ -187,8 +187,8 @@ function validateCustomFields(providerId: string, fields: Record<string, string>
   const isModels = checkMode === 'models' || (!checkMode && Boolean(checkBaseUrl));
   if (checkProtocol) {
     if (!isModels) return '接口协议仅适用于模型列表校验';
-    if (checkProtocol !== 'openai' && checkProtocol !== 'anthropic') {
-      return '接口协议仅支持 OpenAI 兼容或 Anthropic 原生';
+    if (checkProtocol !== 'openai' && checkProtocol !== 'anthropic' && checkProtocol !== 'responses') {
+      return '接口协议仅支持 OpenAI 兼容、OpenAI Responses 或 Anthropic 原生';
     }
   }
 
@@ -450,6 +450,21 @@ export async function revealCredential(id: string): Promise<RevealResult> {
   } catch (err) {
     return { ok: false, error: err instanceof Error ? err.message : '读取密钥失败' };
   }
+}
+
+export async function searchCredentialIds(keyword: string): Promise<string[]> {
+  const needle = String(keyword ?? '').trim().toLowerCase();
+  if (needle.length < 4) return [];
+  const ids: string[] = [];
+  for (const row of db.listCredentialRows()) {
+    try {
+      const key = await decryptSecret(row.secret_ciphertext);
+      if (key.toLowerCase().includes(needle)) ids.push(row.id);
+    } catch {
+      // 无法解密的旧数据跳过
+    }
+  }
+  return ids;
 }
 
 const refreshTasks = new Map<string, Promise<RefreshOneResult>>();

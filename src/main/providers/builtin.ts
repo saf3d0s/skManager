@@ -35,8 +35,13 @@ export const BUILTIN_PRESETS: BuiltinPreset[] = [
   },
   {
     id: 'aliyun',
-    displayName: '阿里云',
+    displayName: '阿里通义千问',
     baseUrl: 'https://dashscope.aliyuncs.com/compatible-mode/v1',
+  },
+  {
+    id: 'aliyun-coding-plan',
+    displayName: '阿里云 Coding Plan',
+    baseUrl: 'https://token-plan.cn-beijing.maas.aliyuncs.com/compatible-mode/v1',
   },
   {
     id: 'xiaomi-mimo',

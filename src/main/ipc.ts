@@ -17,6 +17,9 @@ export function registerIpc(): void {
   );
   ipcMain.handle('credentials:remove', (_event, id: string) => service.removeCredential(id));
   ipcMain.handle('credentials:reveal', (_event, id: string) => service.revealCredential(id));
+  ipcMain.handle('credentials:searchKey', (_event, keyword: string) =>
+    service.searchCredentialIds(keyword),
+  );
 
   ipcMain.handle('overview:get', () => service.getOverview());
   ipcMain.handle('usage:daily', (_event, id: string, days: number) =>

@@ -19,6 +19,7 @@ const api: SkApi = {
       ipcRenderer.invoke('credentials:update', id, input),
     remove: (id: string) => ipcRenderer.invoke('credentials:remove', id),
     reveal: (id: string) => ipcRenderer.invoke('credentials:reveal', id),
+    searchByKey: (keyword: string) => ipcRenderer.invoke('credentials:searchKey', keyword),
   },
   overview: {
     get: () => ipcRenderer.invoke('overview:get'),

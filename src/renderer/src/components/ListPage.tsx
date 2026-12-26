@@ -6,6 +6,18 @@ import { ChevronRightIcon, PencilIcon, SettingsIcon, TrashIcon } from './Icons';
 import logo from '../assets/logo.png';
 
 type Filter = 'all' | 'money' | 'quota' | 'verify' | 'stored';
+type PageKind = 'money' | 'quota' | 'verify' | 'stored';
+
+const PAGE_SIZE = 20;
+const SEARCH_DEBOUNCE_MS = 250;
+const INITIAL_PAGES: Record<PageKind, number> = { money: 1, quota: 1, verify: 1, stored: 1 };
+
+function localKeywordMatch(item: CredentialSummary, keyword: string): boolean {
+  const haystack = [item.name, item.providerName, item.note, item.keyLast4]
+    .join(' ')
+    .toLowerCase();
+  return haystack.includes(keyword);
+}
 
 interface ListPageProps {
   credentials: CredentialSummary[];
@@ -216,6 +228,71 @@ function CredentialRow({
   );
 }
 
+function GroupSection({
+  label,
+  first,
+  items,
+  page,
+  onPage,
+  onOpen,
+  onEdit,
+  onDelete,
+}: {
+  label: string;
+  first?: boolean;
+  items: CredentialSummary[];
+  page: number;
+  onPage: (page: number) => void;
+  onOpen: (id: string) => void;
+  onEdit: (id: string) => void;
+  onDelete: (id: string) => void;
+}) {
+  if (items.length === 0) return null;
+  const pageCount = Math.max(1, Math.ceil(items.length / PAGE_SIZE));
+  const current = Math.min(Math.max(page, 1), pageCount);
+  const start = (current - 1) * PAGE_SIZE;
+
+  return (
+    <>
+      <div className={`groupLabel${first ? ' first' : ''}`}>{label}</div>
+      {items.slice(start, start + PAGE_SIZE).map((item) => (
+        <CredentialRow
+          key={item.id}
+          item={item}
+          onOpen={onOpen}
+          onEdit={onEdit}
+          onDelete={onDelete}
+        />
+      ))}
+      {pageCount > 1 && (
+        <div className="pager">
+          <span className="caption">
+            共 {items.length} 个 · 第 {current}/{pageCount} 页
+          </span>
+          <div className="pagerActions">
+            <button
+              type="button"
+              className="btn pagerBtn"
+              disabled={current <= 1}
+              onClick={() => onPage(current - 1)}
+            >
+              上一页
+            </button>
+            <button
+              type="button"
+              className="btn pagerBtn"
+              disabled={current >= pageCount}
+              onClick={() => onPage(current + 1)}
+            >
+              下一页
+            </button>
+          </div>
+        </div>
+      )}
+    </>
+  );
+}
+
 export function ListPage({
   credentials,
   overview,
@@ -230,7 +307,43 @@ export function ListPage({
   onSettings,
 }: ListPageProps) {
   const [filter, setFilter] = useState<Filter>('all');
+  const [query, setQuery] = useState('');
+  const [keyMatchIds, setKeyMatchIds] = useState<Set<string> | null>(null);
+  const [searchingKey, setSearchingKey] = useState(false);
+  const [pages, setPages] = useState<Record<PageKind, number>>(INITIAL_PAGES);
   const [now, setNow] = useState(() => Date.now());
+
+  useEffect(() => {
+    setPages(INITIAL_PAGES);
+  }, [query, filter]);
+
+  useEffect(() => {
+    const keyword = query.trim();
+    if (keyword.length < 4) {
+      setKeyMatchIds(null);
+      setSearchingKey(false);
+      return;
+    }
+    let active = true;
+    setSearchingKey(true);
+    const timer = window.setTimeout(() => {
+      window.sk.credentials
+        .searchByKey(keyword)
+        .then((ids) => {
+          if (active) setKeyMatchIds(new Set(ids));
+        })
+        .catch(() => {
+          if (active) setKeyMatchIds(null);
+        })
+        .finally(() => {
+          if (active) setSearchingKey(false);
+        });
+    }, SEARCH_DEBOUNCE_MS);
+    return () => {
+      active = false;
+      window.clearTimeout(timer);
+    };
+  }, [query, credentials]);
 
   useEffect(() => {
     const timer = window.setInterval(() => setNow(Date.now()), 10000);
@@ -259,11 +372,26 @@ export function ListPage({
     return max;
   }, [credentials]);
 
+  const keyword = query.trim().toLowerCase();
+  const filtered = useMemo(() => {
+    if (!keyword) {
+      return { money: moneyRows, quota: quotaRows, verify: verifyRows, stored: storedRows };
+    }
+    const match = (item: CredentialSummary) =>
+      localKeywordMatch(item, keyword) || (keyMatchIds?.has(item.id) ?? false);
+    return {
+      money: moneyRows.filter(match),
+      quota: quotaRows.filter(match),
+      verify: verifyRows.filter(match),
+      stored: storedRows.filter(match),
+    };
+  }, [keyword, keyMatchIds, moneyRows, quotaRows, verifyRows, storedRows]);
+
   const pollLabel = settings ? intervalLabel(settings.pollIntervalSec) : '每 1 分钟';
-  const visibleMoney = filter === 'all' || filter === 'money' ? moneyRows : [];
-  const visibleQuota = filter === 'all' || filter === 'quota' ? quotaRows : [];
-  const visibleVerify = filter === 'all' || filter === 'verify' ? verifyRows : [];
-  const visibleStored = filter === 'all' || filter === 'stored' ? storedRows : [];
+  const visibleMoney = filter === 'all' || filter === 'money' ? filtered.money : [];
+  const visibleQuota = filter === 'all' || filter === 'quota' ? filtered.quota : [];
+  const visibleVerify = filter === 'all' || filter === 'verify' ? filtered.verify : [];
+  const visibleStored = filter === 'all' || filter === 'stored' ? filtered.stored : [];
   const showTable =
     visibleMoney.length > 0 ||
     visibleQuota.length > 0 ||
@@ -323,6 +451,14 @@ export function ListPage({
         ) : (
           <>
             <div className="filters">
+              <input
+                className="input searchInput"
+                type="search"
+                value={query}
+                placeholder="搜索名称、备注、密钥或后四位"
+                aria-label="搜索凭证"
+                onChange={(event) => setQuery(event.target.value)}
+              />
               <div className="filterGroup">
                 <button
                   type="button"
@@ -366,7 +502,7 @@ export function ListPage({
                   </button>
                 )}
               </div>
-              <span className="caption">按余额从高到低</span>
+              <span className="caption">{searchingKey ? '搜索密钥中…' : '按余额从高到低'}</span>
             </div>
 
             {showTable ? (
@@ -378,65 +514,46 @@ export function ListPage({
                   <span>备注</span>
                   <span />
                 </div>
-                {visibleMoney.length > 0 && (
-                  <>
-                    <div className="groupLabel first">资金账户</div>
-                    {visibleMoney.map((item) => (
-                      <CredentialRow
-                        key={item.id}
-                        item={item}
-                        onOpen={onOpen}
-                        onEdit={onEdit}
-                        onDelete={onDelete}
-                      />
-                    ))}
-                  </>
-                )}
-                {visibleQuota.length > 0 && (
-                  <>
-                    <div className="groupLabel">Token 配额</div>
-                    {visibleQuota.map((item) => (
-                      <CredentialRow
-                        key={item.id}
-                        item={item}
-                        onOpen={onOpen}
-                        onEdit={onEdit}
-                        onDelete={onDelete}
-                      />
-                    ))}
-                  </>
-                )}
-                {visibleVerify.length > 0 && (
-                  <>
-                    <div className="groupLabel">有效性校验</div>
-                    {visibleVerify.map((item) => (
-                      <CredentialRow
-                        key={item.id}
-                        item={item}
-                        onOpen={onOpen}
-                        onEdit={onEdit}
-                        onDelete={onDelete}
-                      />
-                    ))}
-                  </>
-                )}
-                {visibleStored.length > 0 && (
-                  <>
-                    <div className="groupLabel">仅保管</div>
-                    {visibleStored.map((item) => (
-                      <CredentialRow
-                        key={item.id}
-                        item={item}
-                        onOpen={onOpen}
-                        onEdit={onEdit}
-                        onDelete={onDelete}
-                      />
-                    ))}
-                  </>
-                )}
+                <GroupSection
+                  label="资金账户"
+                  first
+                  items={visibleMoney}
+                  page={pages.money}
+                  onPage={(page) => setPages((prev) => ({ ...prev, money: page }))}
+                  onOpen={onOpen}
+                  onEdit={onEdit}
+                  onDelete={onDelete}
+                />
+                <GroupSection
+                  label="Token 配额"
+                  items={visibleQuota}
+                  page={pages.quota}
+                  onPage={(page) => setPages((prev) => ({ ...prev, quota: page }))}
+                  onOpen={onOpen}
+                  onEdit={onEdit}
+                  onDelete={onDelete}
+                />
+                <GroupSection
+                  label="有效性校验"
+                  items={visibleVerify}
+                  page={pages.verify}
+                  onPage={(page) => setPages((prev) => ({ ...prev, verify: page }))}
+                  onOpen={onOpen}
+                  onEdit={onEdit}
+                  onDelete={onDelete}
+                />
+                <GroupSection
+                  label="仅保管"
+                  items={visibleStored}
+                  page={pages.stored}
+                  onPage={(page) => setPages((prev) => ({ ...prev, stored: page }))}
+                  onOpen={onOpen}
+                  onEdit={onEdit}
+                  onDelete={onDelete}
+                />
               </>
             ) : (
-              <div className="emptyRows">该分类下暂无凭证</div>
+              <div className="emptyRows">{keyword ? '没有匹配的凭证' : '该分类下暂无凭证'}</div>
             )}
           </>
         )}

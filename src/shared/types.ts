@@ -4,6 +4,7 @@ export type BuiltinProviderId =
   | 'minimax-global'
   | 'bigmodel'
   | 'aliyun'
+  | 'aliyun-coding-plan'
   | 'xiaomi-mimo'
   | 'siliconflow'
   | 'zai'
@@ -170,6 +171,7 @@ export interface SkApi {
     update(id: string, input: UpdateCredentialInput): Promise<ActionResult>;
     remove(id: string): Promise<ActionResult>;
     reveal(id: string): Promise<RevealResult>;
+    searchByKey(keyword: string): Promise<string[]>;
   };
   overview: {
     get(): Promise<OverviewData>;

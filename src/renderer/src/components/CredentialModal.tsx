@@ -33,6 +33,9 @@ const CHECK_MODE_HINTS: Record<CheckMode, string> = {
     '携带 Bearer <API Key> 请求校验接口：2xx 判定有效，401/403 判定失效；适合没有模型列表接口的订阅类 Key。每次自动刷新会重新校验，不计入总览。',
 };
 
+const RESPONSES_MODELS_HINT =
+  '使用 OpenAI Responses 协议：携带 Bearer <API Key>，GET /models 获取模型列表，再 POST /responses 发送 input:ping、max_output_tokens:16、stream:false 的推理请求。根地址自动补 /v1，也支持完整 /models、/responses 或 /chat/completions 端点。留空推理校验模型会自动尝试多个候选，指定后仅校验该模型。每次刷新会重复请求，输出预算为 16 token（可能计费）；不查询余额，不计入总览。';
+
 const ANTHROPIC_MODELS_HINT =
   '使用 Anthropic 原生协议：携带 x-api-key: <API Key> 和 anthropic-version: 2023-06-01（不携带 Bearer），GET /v1/models 获取模型列表，再 POST /v1/messages 发送 max_tokens:1、stream:false 的最小推理请求，响应须为 assistant message 且包含 content 数组。接口根地址会自动补 /v1，已有 /v1 不重复，也支持填写完整 /models 或 /messages 端点。留空推理校验模型会自动尝试多个候选，指定后仅校验该模型。每次刷新都会消耗极少量 token；不查询余额，不计入总览。';
 
@@ -65,6 +68,7 @@ const PROVIDER_BADGES: Record<string, { label: string; bg: string; fg: string }>
   'minimax-global': { label: 'M', bg: '#FFF0EE', fg: '#FF5A4E' },
   bigmodel: { label: 'Z', bg: '#EFEFF2', fg: '#18181B' },
   aliyun: { label: '阿', bg: '#FFF1E6', fg: '#FF6A00' },
+  'aliyun-coding-plan': { label: 'C', bg: '#FFF1E6', fg: '#FF6A00' },
   'xiaomi-mimo': { label: 'M', bg: '#F1F1F1', fg: '#333333' },
   siliconflow: { label: 'S', bg: '#F1EBFF', fg: '#6C3BFF' },
   zai: { label: 'Z', bg: '#EFEFF2', fg: '#18181B' },
@@ -362,7 +366,9 @@ export function CredentialModal({
       ? customMode === 'validate'
         ? checkMode === 'models' && (fields.checkProtocol ?? '').trim() === 'anthropic'
           ? ANTHROPIC_MODELS_HINT
-          : CHECK_MODE_HINTS[checkMode]
+          : checkMode === 'models' && (fields.checkProtocol ?? '').trim() === 'responses'
+            ? RESPONSES_MODELS_HINT
+            : CHECK_MODE_HINTS[checkMode]
         : CUSTOM_MODE_HINTS[customMode]
       : meta.hint
     : '';
@@ -548,7 +554,8 @@ export function CredentialModal({
                         setFields((prev) => ({ ...prev, checkProtocol: event.target.value }))
                       }
                     >
-                      <option value="openai">OpenAI 兼容</option>
+                      <option value="openai">OpenAI 兼容（Chat Completions）</option>
+                      <option value="responses">OpenAI Responses</option>
                       <option value="anthropic">Anthropic 原生</option>
                     </select>
                   ) : field.name === 'checkMethod' ? (

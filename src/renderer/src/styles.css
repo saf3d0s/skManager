@@ -377,9 +377,36 @@ button:disabled {
   display: flex;
   align-items: center;
   justify-content: space-between;
+  flex-wrap: wrap;
   gap: var(--spacer-12);
   padding: var(--spacer-12) var(--spacer-16);
   border-bottom: 1px solid var(--border);
+}
+
+.searchInput {
+  flex: 1 1 240px;
+  width: auto;
+  min-width: 180px;
+}
+
+.pager {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--spacer-12);
+  padding: var(--spacer-8) var(--spacer-16);
+  border-top: 1px solid var(--border);
+  background: var(--surface-muted);
+}
+
+.pagerActions {
+  display: flex;
+  gap: var(--spacer-8);
+}
+
+.pagerBtn {
+  padding: var(--spacer-4) var(--spacer-12);
+  font: var(--weight-medium) var(--text-caption) var(--font-sans);
 }
 
 .filterGroup {

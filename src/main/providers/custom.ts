@@ -7,7 +7,7 @@ export const customMeta: ProviderMeta = {
   kind: 'money',
   autoRefresh: true,
   apiKeyLabel: 'API Key',
-  hint: '支持三种方式：仅保管（不发送请求）、校验有效性（通过接口判断订阅类 Key 是否有效）和查询余额（按 JSON 字段路径解析余额并计入总览）。默认携带 Authorization: Bearer <API Key>；模型列表校验可选择 Anthropic 原生协议，改用 x-api-key 和 anthropic-version。',
+  hint: '支持三种方式：仅保管（不发送请求）、校验有效性（通过接口判断订阅类 Key 是否有效）和查询余额（按 JSON 字段路径解析余额并计入总览）。默认携带 Authorization: Bearer <API Key>；模型列表校验支持 OpenAI Responses，也可选择 Anthropic 原生协议，改用 x-api-key 和 anthropic-version。',
   fields: [
     {
       name: 'endpoint',
@@ -57,7 +57,7 @@ export const customMeta: ProviderMeta = {
       name: 'checkProtocol',
       label: '接口协议',
       type: 'text',
-      placeholder: 'openai 或 anthropic，默认 openai',
+      placeholder: 'openai、responses 或 anthropic，默认 openai',
       required: false,
     },
     {
@@ -286,12 +286,19 @@ function extractInferenceError(status: number, text: string, model: string): str
   return `推理校验失败（${tag}）：${clipped}`;
 }
 
-function checkProtocolOf(raw = ''): 'openai' | 'anthropic' {
+function checkProtocolOf(raw = ''): 'openai' | 'anthropic' | 'responses' {
   const protocol = raw.trim() || 'openai';
-  if (protocol !== 'openai' && protocol !== 'anthropic') {
-    throw new Error('接口协议仅支持 OpenAI 兼容或 Anthropic 原生');
+  if (protocol !== 'openai' && protocol !== 'anthropic' && protocol !== 'responses') {
+    throw new Error('接口协议仅支持 OpenAI 兼容、OpenAI Responses 或 Anthropic 原生');
   }
   return protocol;
+}
+
+function responsesEndpoint(base: string, endpoint: 'models' | 'responses'): string {
+  const url = parseHttpUrl(base, '接口地址');
+  const path = url.pathname.replace(/\/+$/, '').replace(/\/(models|responses|chat\/completions)$/, '');
+  url.pathname = `${path || '/v1'}/${endpoint}`;
+  return url.toString();
 }
 
 function anthropicEndpoint(base: string, endpoint: 'models' | 'messages'): string {
@@ -302,7 +309,7 @@ function anthropicEndpoint(base: string, endpoint: 'models' | 'messages'): strin
   return url.toString();
 }
 
-function checkHeaders(key: string, protocol: 'openai' | 'anthropic'): Record<string, string> {
+function checkHeaders(key: string, protocol: 'openai' | 'anthropic' | 'responses'): Record<string, string> {
   return protocol === 'anthropic'
     ? { 'x-api-key': key, 'anthropic-version': '2023-06-01', Accept: 'application/json' }
     : { Authorization: `Bearer ${key}`, Accept: 'application/json' };
@@ -324,6 +331,7 @@ export async function verifyInference(
   const base = rawBase.replace(/\/+$/, '');
   const endpoint = protocol === 'anthropic'
     ? anthropicEndpoint(base, 'messages')
+    : protocol === 'responses' ? responsesEndpoint(base, 'responses')
     : base.endsWith('/chat/completions') ? base : `${base}/chat/completions`;
   parseHttpUrl(endpoint, '接口地址');
 
@@ -335,7 +343,12 @@ export async function verifyInference(
         ...checkHeaders(key, protocol),
         'Content-Type': 'application/json',
       },
-      body: JSON.stringify({
+      body: JSON.stringify(protocol === 'responses' ? {
+        model,
+        input: 'ping',
+        max_output_tokens: 16,
+        stream: false,
+      } : {
         model,
         messages: [{ role: 'user', content: 'ping' }],
         max_tokens: 1,
@@ -380,6 +393,19 @@ export async function verifyInference(
       throw new InferenceRetryableError(extractInferenceError(200, text, model));
     }
   }
+  if (protocol === 'responses') {
+    const response = data as {
+      object?: unknown;
+      status?: unknown;
+      output?: unknown;
+      incomplete_details?: { reason?: unknown };
+    } | null;
+    const acceptedStatus = response?.status === 'completed' ||
+      (response?.status === 'incomplete' && response.incomplete_details?.reason === 'max_output_tokens');
+    if (!response || response.object !== 'response' || !Array.isArray(response.output) || !acceptedStatus) {
+      throw new InferenceRetryableError(`推理校验接口未返回有效的 Responses 结果（模型 ${model}）`);
+    }
+  }
   if (protocol === 'anthropic') {
     const message = data as { type?: unknown; role?: unknown; content?: unknown } | null;
     if (!message || message.type !== 'message' || message.role !== 'assistant' || !Array.isArray(message.content)) {
@@ -401,6 +427,7 @@ export async function verifyModelList(
   const base = rawBaseUrl.replace(/\/+$/, '');
   const modelsUrl = protocol === 'anthropic'
     ? anthropicEndpoint(base, 'models')
+    : protocol === 'responses' ? responsesEndpoint(base, 'models')
     : base.endsWith('/models') ? base : `${base}/models`;
   parseHttpUrl(modelsUrl, '接口地址');
 

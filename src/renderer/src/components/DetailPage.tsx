@@ -168,18 +168,23 @@ function VerifyPanel({
   const checkModel = (fields.checkModel ?? '').trim();
   const normalizedBase = url.replace(/\/+$/, '');
   const isAnthropic = isModels && (fields.checkProtocol ?? '').trim() === 'anthropic';
-  const nativeEndpoint = (endpoint: 'models' | 'messages') => {
+  const isResponses = isModels && (fields.checkProtocol ?? '').trim() === 'responses';
+  const nativeEndpoint = (endpoint: 'models' | 'messages' | 'responses') => {
     try {
       const parsed = new URL(url);
-      let path = parsed.pathname.replace(/\/+$/, '').replace(/\/(models|messages)$/, '');
-      if (!path.endsWith('/v1')) path += '/v1';
+      let path = parsed.pathname.replace(/\/+$/, '').replace(
+        isResponses ? /\/(models|responses|chat\/completions)$/ : /\/(models|messages)$/,
+        '',
+      );
+      if (isResponses) path = path || '/v1';
+      else if (!path.endsWith('/v1')) path += '/v1';
       parsed.pathname = `${path}/${endpoint}`;
       return parsed.toString();
     } catch {
       return '';
     }
   };
-  const modelsEndpoint = isAnthropic ? nativeEndpoint('models') :
+  const modelsEndpoint = isAnthropic || isResponses ? nativeEndpoint('models') :
     isModels && url
       ? normalizedBase.endsWith('/models')
         ? normalizedBase
@@ -188,7 +193,7 @@ function VerifyPanel({
   const inferenceBase = normalizedBase.endsWith('/models')
     ? normalizedBase.slice(0, -'/models'.length)
     : normalizedBase;
-  const inferenceEndpoint = isAnthropic ? nativeEndpoint('messages') :
+  const inferenceEndpoint = isResponses ? nativeEndpoint('responses') : isAnthropic ? nativeEndpoint('messages') :
     isModels && inferenceBase
       ? inferenceBase.endsWith('/chat/completions')
         ? inferenceBase
@@ -248,7 +253,9 @@ function VerifyPanel({
         </div>
       )}
       <div className="hintLine">
-        {isModels
+        {isResponses
+          ? '使用 OpenAI Responses 协议获取模型列表并发送推理请求（max_output_tokens:16）。自动尝试多个候选模型，指定模型时仅校验该模型。每次刷新可能产生 token 费用；不查询余额，不计入总览。'
+          : isModels
           ? '以 GET 请求模型列表接口（2xx 且包含合法模型列表判定有效），同时保存返回的模型列表；随后自动尝试模型列表中的多个模型（任一可用即判定有效）以 POST 发送 max_tokens:1 的最小请求，指定推理校验模型时仅校验该模型，每次刷新会消耗极少量 token，用于发现欠费、余额不足或模型权限不足。不查询余额，也不计入首页资金总览。'
           : '通过校验接口返回的 HTTP 状态判断 Key 是否有效（2xx 有效，401/403 失效）；每次自动刷新会重新校验，不查询余额，也不计入首页资金总览。'}
       </div>
