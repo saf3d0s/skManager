@@ -5,12 +5,12 @@ import { KeyText } from './KeyText';
 import { ChevronRightIcon, PencilIcon, SettingsIcon, TrashIcon } from './Icons';
 import logo from '../assets/logo.png';
 
-type Filter = 'all' | 'money' | 'quota' | 'verify' | 'stored';
-type PageKind = 'money' | 'quota' | 'verify' | 'stored';
+type Filter = 'all' | PageKind;
+type PageKind = 'money' | 'quota' | 'verify' | 'stored' | 'error';
 
 const PAGE_SIZE = 20;
 const SEARCH_DEBOUNCE_MS = 250;
-const INITIAL_PAGES: Record<PageKind, number> = { money: 1, quota: 1, verify: 1, stored: 1 };
+const INITIAL_PAGES: Record<PageKind, number> = { money: 1, quota: 1, verify: 1, stored: 1, error: 1 };
 
 function localKeywordMatch(item: CredentialSummary, keyword: string): boolean {
   const haystack = [item.name, item.providerName, item.note, item.keyLast4]
@@ -350,16 +350,18 @@ export function ListPage({
     return () => window.clearInterval(timer);
   }, []);
 
-  const { moneyRows, quotaRows, verifyRows, storedRows } = useMemo(() => {
-    const money = credentials
+  const { moneyRows, quotaRows, verifyRows, storedRows, errorRows } = useMemo(() => {
+    const normal = credentials.filter((c) => c.status !== 'error');
+    const money = normal
       .filter((c) => c.kind === 'money')
       .sort((a, b) => (b.money?.totalCents ?? -1) - (a.money?.totalCents ?? -1));
-    const quota = credentials
+    const quota = normal
       .filter((c) => c.kind === 'quota')
       .sort((a, b) => (b.quota?.remaining ?? -1) - (a.quota?.remaining ?? -1));
-    const verify = credentials.filter((c) => c.kind === 'verify');
-    const stored = credentials.filter((c) => c.kind === 'stored');
-    return { moneyRows: money, quotaRows: quota, verifyRows: verify, storedRows: stored };
+    const verify = normal.filter((c) => c.kind === 'verify');
+    const stored = normal.filter((c) => c.kind === 'stored');
+    const error = credentials.filter((c) => c.status === 'error');
+    return { moneyRows: money, quotaRows: quota, verifyRows: verify, storedRows: stored, errorRows: error };
   }, [credentials]);
 
   const lastCheckedAt = useMemo(() => {
@@ -375,7 +377,7 @@ export function ListPage({
   const keyword = query.trim().toLowerCase();
   const filtered = useMemo(() => {
     if (!keyword) {
-      return { money: moneyRows, quota: quotaRows, verify: verifyRows, stored: storedRows };
+      return { money: moneyRows, quota: quotaRows, verify: verifyRows, stored: storedRows, error: errorRows };
     }
     const match = (item: CredentialSummary) =>
       localKeywordMatch(item, keyword) || (keyMatchIds?.has(item.id) ?? false);
@@ -384,19 +386,22 @@ export function ListPage({
       quota: quotaRows.filter(match),
       verify: verifyRows.filter(match),
       stored: storedRows.filter(match),
+      error: errorRows.filter(match),
     };
-  }, [keyword, keyMatchIds, moneyRows, quotaRows, verifyRows, storedRows]);
+  }, [keyword, keyMatchIds, moneyRows, quotaRows, verifyRows, storedRows, errorRows]);
 
   const pollLabel = settings ? intervalLabel(settings.pollIntervalSec) : '每 1 分钟';
   const visibleMoney = filter === 'all' || filter === 'money' ? filtered.money : [];
   const visibleQuota = filter === 'all' || filter === 'quota' ? filtered.quota : [];
   const visibleVerify = filter === 'all' || filter === 'verify' ? filtered.verify : [];
   const visibleStored = filter === 'all' || filter === 'stored' ? filtered.stored : [];
+  const visibleError = filter === 'all' || filter === 'error' ? filtered.error : [];
   const showTable =
     visibleMoney.length > 0 ||
     visibleQuota.length > 0 ||
     visibleVerify.length > 0 ||
-    visibleStored.length > 0;
+    visibleStored.length > 0 ||
+    visibleError.length > 0;
 
   return (
     <div className="page">
@@ -501,6 +506,13 @@ export function ListPage({
                     仅保管
                   </button>
                 )}
+                <button
+                  type="button"
+                  className={`filterChip ${filter === 'error' ? 'active' : ''}`}
+                  onClick={() => setFilter('error')}
+                >
+                  刷新失败
+                </button>
               </div>
               <span className="caption">{searchingKey ? '搜索密钥中…' : '按余额从高到低'}</span>
             </div>
@@ -547,6 +559,16 @@ export function ListPage({
                   items={visibleStored}
                   page={pages.stored}
                   onPage={(page) => setPages((prev) => ({ ...prev, stored: page }))}
+                  onOpen={onOpen}
+                  onEdit={onEdit}
+                  onDelete={onDelete}
+                />
+                <GroupSection
+                  label="刷新失败"
+                  first={!visibleMoney.length && !visibleQuota.length && !visibleVerify.length && !visibleStored.length}
+                  items={visibleError}
+                  page={pages.error}
+                  onPage={(page) => setPages((prev) => ({ ...prev, error: page }))}
                   onOpen={onOpen}
                   onEdit={onEdit}
                   onDelete={onDelete}

@@ -254,6 +254,10 @@ export function getOverview(): OverviewData {
   let excluded = 0;
 
   for (const row of rows) {
+    if (row.last_status === 'error') {
+      excluded += 1;
+      continue;
+    }
     const money = getLatestSnapshot(row.id)?.payload.money;
     if (!money) {
       excluded += 1;
