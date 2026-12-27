@@ -294,7 +294,7 @@ function checkProtocolOf(raw = ''): 'openai' | 'anthropic' | 'responses' {
   return protocol;
 }
 
-function responsesEndpoint(base: string, endpoint: 'models' | 'responses'): string {
+function responsesEndpoint(base: string, endpoint: 'models' | 'responses' | 'chat/completions'): string {
   const url = parseHttpUrl(base, '接口地址');
   const path = url.pathname.replace(/\/+$/, '').replace(/\/(models|responses|chat\/completions)$/, '');
   url.pathname = `${path || '/v1'}/${endpoint}`;
@@ -331,8 +331,9 @@ export async function verifyInference(
   const base = rawBase.replace(/\/+$/, '');
   const endpoint = protocol === 'anthropic'
     ? anthropicEndpoint(base, 'messages')
-    : protocol === 'responses' ? responsesEndpoint(base, 'responses')
-    : base.endsWith('/chat/completions') ? base : `${base}/chat/completions`;
+    : protocol === 'responses'
+      ? responsesEndpoint(base, 'responses')
+      : responsesEndpoint(base, 'chat/completions');
   parseHttpUrl(endpoint, '接口地址');
 
   let res: Response;
@@ -423,12 +424,11 @@ export async function verifyModelList(
 
   const rawBaseUrl = (fields.checkBaseUrl ?? '').trim();
   if (!rawBaseUrl) throw new Error('请填写接口地址');
-  const protocol = checkProtocolOf(fields.checkProtocol);
+  let protocol = checkProtocolOf(fields.checkProtocol);
   const base = rawBaseUrl.replace(/\/+$/, '');
-  const modelsUrl = protocol === 'anthropic'
+  let modelsUrl = protocol === 'anthropic'
     ? anthropicEndpoint(base, 'models')
-    : protocol === 'responses' ? responsesEndpoint(base, 'models')
-    : base.endsWith('/models') ? base : `${base}/models`;
+    : responsesEndpoint(base, 'models');
   parseHttpUrl(modelsUrl, '接口地址');
 
   let res: Response;
@@ -444,6 +444,29 @@ export async function verifyModelList(
       throw new Error('连接模型列表接口超时，请检查地址和网络后重试');
     }
     throw new Error('无法连接模型列表接口，请检查地址和网络后重试');
+  }
+
+  if (
+    (res.status === 401 || res.status === 403 || res.status === 404) &&
+    protocol === 'openai' &&
+    !(fields.checkProtocol ?? '').trim()
+  ) {
+    await res.body?.cancel().catch(() => {});
+    protocol = 'anthropic';
+    modelsUrl = anthropicEndpoint(base, 'models');
+    try {
+      res = await fetchWithProxy(modelsUrl, {
+        method: 'GET',
+        headers: checkHeaders(key, protocol),
+        signal: AbortSignal.timeout(10000),
+      });
+    } catch (err) {
+      const name = err instanceof Error ? err.name : '';
+      if (name === 'TimeoutError' || name === 'AbortError') {
+        throw new Error('连接模型列表接口超时，请检查地址和网络后重试');
+      }
+      throw new Error('无法连接模型列表接口，请检查地址和网络后重试');
+    }
   }
 
   if (res.status === 401 || res.status === 403) {
@@ -475,14 +498,24 @@ export async function verifyModelList(
   const inferenceBase = protocol === 'openai' && base.endsWith('/models')
     ? base.slice(0, -'/models'.length)
     : base;
+  const allowAnthropicFallback = !(fields.checkProtocol ?? '').trim() && protocol === 'openai';
+  const verifyWithFallback = async (modelId: string): Promise<void> => {
+    try {
+      await verifyInference(key, inferenceBase, modelId, protocol);
+    } catch (err) {
+      if (!allowAnthropicFallback) throw err;
+      await verifyInference(key, base, modelId, 'anthropic');
+      protocol = 'anthropic';
+    }
+  };
   if (configuredModel) {
-    await verifyInference(key, inferenceBase, configuredModel, protocol);
+    await verifyWithFallback(configuredModel);
   } else {
     const candidates = pickInferenceModels(entries);
     let lastError: Error | null = null;
     for (const modelId of candidates) {
       try {
-        await verifyInference(key, inferenceBase, modelId, protocol);
+        await verifyWithFallback(modelId);
         lastError = null;
         break;
       } catch (err) {
